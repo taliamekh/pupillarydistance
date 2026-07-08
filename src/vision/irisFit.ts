@@ -173,7 +173,11 @@ export function fitIris(input: IrisFitInput): IrisEllipse | null {
   return refined ?? fallback;
 }
 
-const DEBUG_FIT = typeof process !== "undefined" && process.env?.DEBUG_IRIS_FIT === "1";
+// Node-only debug switch for validation work: DEBUG_IRIS_FIT=1 npm test
+// (browser bundles have no `process`; the lookup degrades to false).
+const DEBUG_FIT =
+  (globalThis as { process?: { env?: Record<string, string> } }).process?.env?.DEBUG_IRIS_FIT ===
+  "1";
 function dbg(...args: unknown[]) {
   if (DEBUG_FIT) console.log("[irisFit]", ...args);
 }
