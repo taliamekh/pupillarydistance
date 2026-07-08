@@ -10,7 +10,7 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "test:cv": "vitest run src/scale --mode cv",
+    "test:cv": "esbuild scripts/cvCheck.ts --bundle --platform=node --format=esm --outfile=node_modules/.cache/pd/cvCheck.mjs --external:node:* && node node_modules/.cache/pd/cvCheck.mjs",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit"
   },

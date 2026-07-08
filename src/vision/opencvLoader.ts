@@ -97,6 +97,23 @@ function waitForInit(w: { cv?: CvModule }): Promise<CvModule> {
         settled = true;
         window.clearInterval(poll);
         window.clearTimeout(timer);
+        // CRITICAL: the Emscripten module is a SELF-REFERENTIAL thenable —
+        // `cv.then(cb)` calls back with cv itself, even after init. Resolving
+        // a real Promise with it triggers infinite thenable assimilation
+        // (microtask loop pegs the CPU and starves every timer). Sever the
+        // thenable before it ever touches Promise machinery.
+        try {
+          delete (cv as { then?: unknown }).then;
+        } catch {
+          /* non-configurable — resolve via wrapper below */
+        }
+        if (typeof (cv as { then?: unknown }).then === "function") {
+          // Couldn't delete: hand out a proxy-free shallow wrapper instead.
+          const safe = Object.create(cv as object) as CvModule;
+          safe.then = undefined;
+          resolve(safe);
+          return;
+        }
         resolve(cv);
       }
     };
