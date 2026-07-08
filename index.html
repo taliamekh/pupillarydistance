@@ -5,12 +5,18 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <!--
       CSP: everything runs on-device. The only remote origins are the MediaPipe
-      wasm/model CDNs and the official OpenCV.js build (calibration only).
-      No frame or image data can leave the page — there is nowhere to send it.
+      wasm/model CDNs and the official OpenCV.js fallback (calibration only).
+      The privacy boundary is connect-src: no frame or image data can leave the
+      page — there is nowhere to send it.
+
+      'unsafe-eval' is required by OpenCV.js: its Emscripten/embind glue calls
+      new Function(...) during wasm init and hard-fails without it (verified —
+      EvalError at createNamedFunction). MediaPipe needs only 'wasm-unsafe-eval'
+      (kept alongside to document that requirement should OpenCV ever go).
     -->
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://cdn.jsdelivr.net https://docs.opencv.org; connect-src 'self' https://cdn.jsdelivr.net https://storage.googleapis.com https://docs.opencv.org; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; media-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'none'"
+      content="default-src 'self'; script-src 'self' 'unsafe-eval' 'wasm-unsafe-eval' https://cdn.jsdelivr.net https://docs.opencv.org; connect-src 'self' https://cdn.jsdelivr.net https://storage.googleapis.com https://docs.opencv.org; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; media-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'none'"
     />
     <meta name="theme-color" content="#0b1117" />
     <meta

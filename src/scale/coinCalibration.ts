@@ -8,17 +8,20 @@
  * hence the "flat against the bony edge beside your eye" coaching and the
  * systematic floor in the stored uncertainty).
  *
- * Detection strategy (per throttled tick, OpenCV.js):
+ * Detection strategy (per throttled tick):
  *   1. Crop a band around the face at native resolution.
- *   2. Downscale to ~480 px and run HoughCircles, constrained to the radius
- *      band implied by the visible iris size (a coin of known mm next to an
- *      iris of ~11.7 mm can only span a predictable px range) — this kills
- *      false circles (nostrils, glasses, jewellery).
- *   3. Contour fallback when Hough finds nothing.
- *   4. Refine on the FULL-RES crop: Canny → contour → cv.fitEllipse; the
- *      ellipse MAJOR axis is the tilt-invariant coin diameter (spec §6.2).
- *   5. Gate hard: near-circular ellipse (flat coin), contour↔ellipse area
- *      agreement, frontal/sharp/open-eye face frame — then take a sample.
+ *   2. Downscale to ~480 px and run OpenCV HoughCircles, constrained to the
+ *      radius band implied by the visible iris size (a coin of known mm next
+ *      to an iris of ~11.7 mm can only span a predictable px range) — this
+ *      kills false circles (nostrils, glasses, jewellery).
+ *   3. Measure at NATIVE resolution with the same subpixel radial-gradient
+ *      ellipse fit the iris uses (irisFit.fitRadialEdgeEllipse) — identical
+ *      edge definition on both sides of the ratio, so residual locator bias
+ *      cancels; the ellipse MAJOR axis is the tilt-invariant diameter
+ *      (spec §6.2). A Canny-contour approach would sit ±1–2 px off the true
+ *      rim (edge thickening) — that alone is ~0.7 mm of PD error.
+ *   4. Gate hard: near-circular ellipse (flat coin), low fit residual,
+ *      frontal/sharp/open-eye face frame — then take a sample.
  *
  * Reference sizes verified against official mint/ISO specs (spec §6.1):
  *   - Royal Canadian Mint: toonie 28.00 mm, loonie 26.50 mm, quarter 23.88 mm
@@ -28,9 +31,10 @@
  */
 import { CONFIG } from "../config";
 import { mad, median } from "../engine/aggregation";
+import { toGray } from "../engine/qualityGates";
 import type { CalibrationRecord, Pt, VisionFrame } from "../engine/types";
 import { loadOpenCv, type CvModule } from "../vision/opencvLoader";
-import { FIT_VERSION } from "../vision/irisFit";
+import { COIN_EDGE_OPTS, FIT_VERSION, fitRadialEdgeEllipse } from "../vision/irisFit";
 import { detectCard } from "./cardCalibration";
 
 export interface CalibrationReference {
@@ -108,7 +112,10 @@ export class CalibrationSession {
     try {
       this.cv = await loadOpenCv();
     } catch (e) {
-      this.emit("failed", null, "", (e as Error).message);
+      console.error("[pd] OpenCV load failed", e);
+      const message =
+        e instanceof Error && e.message ? e.message : "The measurement toolkit couldn't load — try again.";
+      this.emit("failed", null, "", message);
       return;
     }
     if (!this.running) return;
@@ -355,7 +362,45 @@ function guidanceFor(frame: VisionFrame): string {
 // Coin detector (band-local ImageData → RefDetection in band coords)
 // ---------------------------------------------------------------------------
 
-function detectCoinInBand(cv: CvModule, img: ImageData, expectedPx: number): RefDetection | null {
+/** Exported for the OpenCV integration test (npm run test:cv). */
+export function detectCoinInBand(cv: CvModule, img: ImageData, expectedPx: number): RefDetection | null {
+  const candidate = houghCoinCandidate(cv, img, expectedPx);
+  if (!candidate) return null;
+
+  // --- pass 2: subpixel measurement at native resolution ------------------
+  // Same radial-gradient conic fit as the iris (see module header): unbiased
+  // edge localization, and methodological symmetry with the iris side of the
+  // calibration ratio.
+  const gray = toGray(img.data, img.width, img.height);
+  const fit = fitRadialEdgeEllipse(gray, candidate.x, candidate.y, candidate.r, COIN_EDGE_OPTS);
+  if (!fit) return null;
+  if (fit.fitResidual > 0.035) return null; // ragged rim / partial occlusion
+
+  const major = fit.majorAxisPx;
+  const minor = fit.minorAxisPx;
+  // Must agree with the Hough candidate — reject drifted fits.
+  if (major < candidate.r * 1.5 || major > candidate.r * 2.6) return null;
+
+  return {
+    centerPx: { x: fit.centerLocal.x, y: fit.centerLocal.y },
+    diameterPx: major,
+    axisRatio: minor / major,
+    ellipse: {
+      cx: fit.centerLocal.x,
+      cy: fit.centerLocal.y,
+      rx: major / 2,
+      ry: minor / 2,
+      angleDeg: fit.angleDeg,
+    },
+  };
+}
+
+/** Pass 1: find a coin-sized circle candidate on a downscaled copy (OpenCV). */
+function houghCoinCandidate(
+  cv: CvModule,
+  img: ImageData,
+  expectedPx: number,
+): { x: number; y: number; r: number } | null {
   const mats: { delete(): void }[] = [];
   const track = <T extends { delete(): void }>(m: T): T => {
     mats.push(m);
@@ -366,7 +411,6 @@ function detectCoinInBand(cv: CvModule, img: ImageData, expectedPx: number): Ref
     const gray = track(new cv.Mat());
     cv.cvtColor(src, gray, cv.COLOR_RGBA2GRAY);
 
-    // --- pass 1: find a candidate on a downscaled copy --------------------
     const scale = Math.min(1, 480 / img.width);
     const small = track(new cv.Mat());
     if (scale < 1) {
@@ -381,7 +425,6 @@ function detectCoinInBand(cv: CvModule, img: ImageData, expectedPx: number): Ref
     const minR = Math.max(6, (expSmall / 2) * 0.6);
     const maxR = (expSmall / 2) * 1.5;
 
-    let candidate: { x: number; y: number; r: number } | null = null;
     const circles = track(new cv.Mat());
     cv.HoughCircles(
       blurred,
@@ -394,80 +437,13 @@ function detectCoinInBand(cv: CvModule, img: ImageData, expectedPx: number): Ref
       Math.round(minR),
       Math.round(maxR),
     );
-    if (circles.cols > 0) {
-      // Strongest accumulator first — take the first inside the size band.
-      candidate = { x: circles.data32F[0], y: circles.data32F[1], r: circles.data32F[2] };
-    }
-
-    if (!candidate) return null;
-
-    // --- pass 2: subpixel-ish refinement at native resolution -------------
-    const fx = candidate.x / scale;
-    const fy = candidate.y / scale;
-    const fr = candidate.r / scale;
-    const pad = fr * 1.5;
-    const rx = Math.round(Math.max(0, fx - pad));
-    const ry = Math.round(Math.max(0, fy - pad));
-    const rw = Math.round(Math.min(img.width - rx, pad * 2));
-    const rh = Math.round(Math.min(img.height - ry, pad * 2));
-    if (rw < 20 || rh < 20) return null;
-
-    const roi = track(gray.roi(new cv.Rect(rx, ry, rw, rh)));
-    const roiBlur = track(new cv.Mat());
-    cv.GaussianBlur(roi, roiBlur, new cv.Size(3, 3), 0);
-    const edges = track(new cv.Mat());
-    cv.Canny(roiBlur, edges, 60, 140);
-    // Close small gaps so the rim reads as one contour.
-    const kernel = track(cv.getStructuringElement(cv.MORPH_ELLIPSE, new cv.Size(3, 3)));
-    cv.dilate(edges, edges, kernel);
-
-    const contours = track(new cv.MatVector());
-    const hierarchy = track(new cv.Mat());
-    cv.findContours(edges, contours, hierarchy, cv.RETR_LIST, cv.CHAIN_APPROX_NONE);
-
-    let best: RefDetection | null = null;
-    let bestScore = Infinity;
-    const roiCx = fx - rx;
-    const roiCy = fy - ry;
-    for (let i = 0; i < contours.size(); i++) {
-      const cnt = contours.get(i);
-      try {
-        if (cnt.rows < 24) continue;
-        const e = cv.fitEllipse(cnt); // RotatedRect
-        const major = Math.max(e.size.width, e.size.height);
-        const minor = Math.min(e.size.width, e.size.height);
-        if (major < fr * 1.2 || major > fr * 3.2) continue; // diameter ≈ 2·fr
-        const centerDist = Math.hypot(e.center.x - roiCx, e.center.y - roiCy);
-        if (centerDist > fr * 0.7) continue;
-        const axisRatio = minor / major;
-        if (axisRatio < 0.7) continue; // clearly not our flat-ish coin
-        // Contour ↔ ellipse consistency: the rim contour should trace the
-        // fitted ellipse; wildly different enclosed areas mean a bad fit.
-        const cntArea = Math.abs(cv.contourArea(cnt));
-        const ellArea = (Math.PI * major * minor) / 4;
-        const areaAgreement = Math.abs(1 - cntArea / ellArea);
-        if (cntArea > 100 && areaAgreement > 0.25) continue;
-        const score = centerDist + Math.abs(major - 2 * fr);
-        if (score < bestScore) {
-          bestScore = score;
-          best = {
-            centerPx: { x: rx + e.center.x, y: ry + e.center.y },
-            diameterPx: major,
-            axisRatio,
-            ellipse: {
-              cx: rx + e.center.x,
-              cy: ry + e.center.y,
-              rx: major / 2,
-              ry: minor / 2,
-              angleDeg: e.angle,
-            },
-          };
-        }
-      } finally {
-        cnt.delete();
-      }
-    }
-    return best;
+    if (circles.cols < 1) return null;
+    // Strongest accumulator first.
+    return {
+      x: circles.data32F[0] / scale,
+      y: circles.data32F[1] / scale,
+      r: circles.data32F[2] / scale,
+    };
   } catch {
     return null;
   } finally {

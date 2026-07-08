@@ -739,11 +739,19 @@ button {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 14px;
+  gap: 12px;
   color: var(--muted);
   font-size: 14px;
   z-index: 1;
   background: #05090c;
+  padding: 24px;
+  text-align: center;
+}
+
+.stage-starting-title {
+  margin: 0;
+  font-weight: 600;
+  color: var(--text);
 }
 
 .spinner {

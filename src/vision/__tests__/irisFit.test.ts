@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Gray, Pt } from "../../engine/types";
-import { fitIris } from "../irisFit";
+import { COIN_EDGE_OPTS, fitIris, fitRadialEdgeEllipse } from "../irisFit";
 
 // --- synthetic eye patches ----------------------------------------------------
 
@@ -143,5 +143,29 @@ describe("fitIris refined (subpixel limbus, spec §5.2)", () => {
     const c = { x: 58, y: 35 };
     const out = fitIris({ center: c, ring: ringAround(c, 15), roi })!;
     expect(out.refined).toBe(false);
+  });
+});
+
+describe("fitRadialEdgeEllipse with COIN_EDGE_OPTS (shared by coin calibration)", () => {
+  it("measures a dark-on-light disc (coin darker than skin)", () => {
+    const g = discPatch(240, 240, 120.4, 119.7, 45.3); // dark disc, light bg
+    const fit = fitRadialEdgeEllipse(g, 121, 119, 44, COIN_EDGE_OPTS)!;
+    expect(fit).not.toBeNull();
+    expect(fit.majorAxisPx / 2).toBeGreaterThan(45.0);
+    expect(fit.majorAxisPx / 2).toBeLessThan(45.6);
+    expect(fit.fitResidual).toBeLessThan(0.02);
+  });
+
+  it("measures a light-on-dark disc (shiny coin) — polarity-agnostic", () => {
+    const g = discPatch(240, 240, 120, 120, 45.3, { inner: 210, outer: 55 }); // inverted
+    const fit = fitRadialEdgeEllipse(g, 120, 120, 44, COIN_EDGE_OPTS)!;
+    expect(fit).not.toBeNull();
+    expect(fit.majorAxisPx / 2).toBeGreaterThan(45.0);
+    expect(fit.majorAxisPx / 2).toBeLessThan(45.6);
+  });
+
+  it("returns null on a featureless patch", () => {
+    const flat: Gray = { data: new Float32Array(240 * 240).fill(140), width: 240, height: 240 };
+    expect(fitRadialEdgeEllipse(flat, 120, 120, 44, COIN_EDGE_OPTS)).toBeNull();
   });
 });

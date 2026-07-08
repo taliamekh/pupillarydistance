@@ -10,6 +10,14 @@ orchestrator is exposed as `window.__pd` for scripting repeated runs.
 
 ---
 
+## 0. Detector integration tests (no hardware)
+
+`npm run test:cv` loads the vendored OpenCV build in Node and runs the real
+coin/card detectors over synthetic scenes — verifying the Hough + subpixel
+radial-fit path measures a known-diameter disc to < 1.5 px and a rotated ID-1
+card's long edge to < 3 px. Run after touching anything in `src/scale/` or
+`src/vision/irisFit.ts`.
+
 ## 1. Known-distance check (px→mm pipeline, no faces)
 
 Verifies scale math independent of face tracking.

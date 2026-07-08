@@ -58,9 +58,16 @@ export class WebRgbAdapter implements CaptureAdapter {
   readonly id = "web-rgb";
 
   private tracker: FaceTracker | null = null;
+  private trackerPromise: Promise<FaceTracker> | null = null;
   private stream: MediaStream | null = null;
   private video: HTMLVideoElement | null = null;
   private running = false;
+  /**
+   * Bumped by every stop()/start(). Async continuations of a superseded
+   * start() check it and bail quietly instead of clobbering the new session
+   * or surfacing stale errors (start → back → start races).
+   */
+  private startGen = 0;
   private rafId = 0;
   private lastVideoTime = -1;
   private roiL = { current: null as RoiCanvas | null };
@@ -92,16 +99,40 @@ export class WebRgbAdapter implements CaptureAdapter {
     return { ...this.caps };
   }
 
+  /**
+   * Start (or reuse) the face-model download early — called at app boot so
+   * the ~12 MB first-run fetch overlaps reading the welcome screen instead of
+   * stalling the camera screen.
+   */
+  warmup(): void {
+    void this.getTracker().catch(() => undefined); // surfaced properly in start()
+  }
+
+  private getTracker(): Promise<FaceTracker> {
+    if (this.tracker) return Promise.resolve(this.tracker);
+    if (!this.trackerPromise) {
+      this.trackerPromise = FaceTracker.create()
+        .then((t) => (this.tracker = t))
+        .catch((e) => {
+          this.trackerPromise = null; // a later attempt may succeed (network back)
+          throw e;
+        });
+    }
+    return this.trackerPromise;
+  }
+
   async start(videoEl: HTMLVideoElement, onFrame: (f: VisionFrame) => void): Promise<void> {
-    if (this.running) this.stop();
+    this.stop(); // also bumps startGen — any in-flight start is now stale
+    const gen = this.startGen;
     if (!window.isSecureContext) {
       throw new CameraError("insecure", "Camera needs HTTPS (or localhost).");
     }
 
-    // Model load and camera permission can proceed in parallel.
-    const trackerPromise = this.tracker
-      ? Promise.resolve(this.tracker)
-      : FaceTracker.create().then((t) => (this.tracker = t));
+    // Model load and camera permission proceed in parallel. The empty catch
+    // prevents an unhandledrejection while getUserMedia is still awaiting;
+    // the real await below still observes the failure.
+    const trackerPromise = this.getTracker();
+    trackerPromise.catch(() => undefined);
 
     let stream: MediaStream;
     try {
@@ -118,6 +149,11 @@ export class WebRgbAdapter implements CaptureAdapter {
     } catch (e) {
       throw mapGetUserMediaError(e);
     }
+    if (gen !== this.startGen) {
+      // Superseded while the permission prompt was up — release quietly.
+      stream.getTracks().forEach((t) => t.stop());
+      return;
+    }
 
     this.stream = stream;
     this.video = videoEl;
@@ -126,30 +162,46 @@ export class WebRgbAdapter implements CaptureAdapter {
     videoEl.playsInline = true;
     videoEl.setAttribute("playsinline", ""); // iOS Safari inline playback
     await videoEl.play().catch(() => undefined);
-    if (videoEl.readyState < 2) {
+    if (videoEl.readyState < 2 && gen === this.startGen) {
       await new Promise<void>((res) => {
-        videoEl.addEventListener("loadeddata", () => res(), { once: true });
+        const done = () => {
+          videoEl.removeEventListener("loadeddata", done);
+          window.clearInterval(iv);
+          res();
+        };
+        videoEl.addEventListener("loadeddata", done, { once: true });
+        // A stopped session nulls srcObject — loadeddata would never fire.
+        const iv = window.setInterval(() => {
+          if (gen !== this.startGen) done();
+        }, 250);
       });
     }
+    if (gen !== this.startGen) return;
 
     const track = stream.getVideoTracks()[0];
     await this.applyFocusMode(track);
     this.readCapabilities(track);
 
+    let tracker: FaceTracker;
     try {
-      await trackerPromise;
+      tracker = await trackerPromise;
     } catch (e) {
+      console.error("[pd] face model load failed", e);
+      if (gen !== this.startGen) return;
       this.stop();
       throw new Error(
-        "Face-tracking model failed to load. First use needs a network connection (the model is cached afterwards).",
+        "The face-tracking model couldn't load. First use needs a network connection (it's cached afterwards) — check the connection and try again.",
       );
     }
+    if (gen !== this.startGen) return;
+    this.tracker = tracker;
 
     this.running = true;
     this.loop(onFrame);
   }
 
   stop(): void {
+    this.startGen++;
     this.running = false;
     if (this.rafId) cancelAnimationFrame(this.rafId);
     this.rafId = 0;

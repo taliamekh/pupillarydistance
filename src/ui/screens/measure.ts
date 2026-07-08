@@ -101,7 +101,16 @@ export function measureScreen(orch: Orchestrator): ScreenInstance {
     ),
   );
 
-  const startingNote = h("div", { class: "stage-starting" }, h("div", { class: "spinner" }), "Starting camera…");
+  const startingNote = h(
+    "div",
+    { class: "stage-starting" },
+    h("div", { class: "spinner" }),
+    h("p", { class: "stage-starting-title", text: "Starting camera…" }),
+    h("p", {
+      class: "micro",
+      text: "First run downloads the face model (~12 MB) — it's cached after that.",
+    }),
+  );
 
   const calib = calibPanel({
     onRestart: () => orch.restartCalibration(),
@@ -158,7 +167,10 @@ export function measureScreen(orch: Orchestrator): ScreenInstance {
     // Camera error
     const err = state.cameraError;
     errPanel.hidden = !err;
-    if (err) errMessage.textContent = err.message;
+    if (err) {
+      errMessage.textContent =
+        err.message || "The camera couldn't start. Close other apps or tabs that use it, then try again.";
+    }
     startingNote.hidden = phase !== "starting" || !!err;
 
     // Torch
@@ -212,9 +224,9 @@ export function measureScreen(orch: Orchestrator): ScreenInstance {
       ringLabel.textContent = ringText;
     }
 
-    // Calibration panel
-    calib.el.hidden = !calibrating;
-    if (calibrating) calib.update(state);
+    // Calibration panel (never underneath a camera-error panel)
+    calib.el.hidden = !calibrating || !!err;
+    if (calibrating && !err) calib.update(state);
 
     // Post-calibration flash (calibration just rolled into measure-align).
     const flash = state.justCalibrated && phase === "align" && state.calibration;

@@ -108,6 +108,9 @@ export class Orchestrator {
   private depthProvider = new DepthScaleProvider();
   private videoEl: HTMLVideoElement | null = null;
 
+  /** Bumped by stopCameraFlow/startCamera — stale async starts bail on mismatch. */
+  private camGen = 0;
+
   // Alignment / capture bookkeeping
   private lastFaceAt = 0;
   private alignOkSince = 0;
@@ -180,6 +183,8 @@ export class Orchestrator {
     } catch {
       this.state.plan = null; // no camera at all — welcome screen explains
     }
+    // Overlap the ~12 MB first-run model download with the welcome screen.
+    this.webAdapter.warmup();
     this.emit("screen");
   }
 
@@ -258,6 +263,7 @@ export class Orchestrator {
   // ---------------------------------------------------------------- camera
 
   async startCamera(videoEl: HTMLVideoElement): Promise<void> {
+    const gen = ++this.camGen;
     const adapter = this.state.plan?.adapter ?? this.webAdapter;
     this.videoEl = videoEl;
     this.state.cameraError = null;
@@ -266,14 +272,21 @@ export class Orchestrator {
     try {
       await adapter.start(videoEl, (f) => this.onFrame(f));
     } catch (e) {
-      const kind = e instanceof CameraError ? e.kind : "other";
-      this.state.cameraError = { kind, message: (e as Error).message };
+      if (gen !== this.camGen) return; // superseded start — never surface a stale error
+      console.error("[pd] camera start failed", e);
+      const message =
+        e instanceof Error && e.message
+          ? e.message
+          : "The camera couldn't start. Close other apps or tabs that use it, then try again.";
+      this.state.cameraError = { kind: e instanceof CameraError ? e.kind : "other", message };
       this.emit("tick");
       return;
     }
+    if (gen !== this.camGen) return; // user navigated away while starting
     this.state.capabilities = adapter.capabilities();
     if (this.state.settings.torchEnabled) {
       this.state.torchOn = await this.webAdapter.setTorch(true);
+      if (gen !== this.camGen) return;
     }
     this.state.cameraPhase = this.state.cameraMode === "calibrate" ? "calibrating" : "align";
     if (this.state.cameraMode === "calibrate") this.startCalibration();
@@ -281,6 +294,7 @@ export class Orchestrator {
   }
 
   stopCameraFlow(): void {
+    this.camGen++;
     this.calibSession?.stop();
     this.calibSession = null;
     if (this.countdownTimer) window.clearTimeout(this.countdownTimer);

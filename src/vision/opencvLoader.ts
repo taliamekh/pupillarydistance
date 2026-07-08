@@ -1,15 +1,24 @@
 /**
  * Lazy OpenCV.js loader (spec §2): OpenCV is only needed during calibration
- * (coin/card detection), so it must not weigh on first paint — ~8 MB of wasm
- * is injected on demand and cached by the browser thereafter.
+ * (coin/card detection), so it must not weigh on first paint — ~11 MB of
+ * wasm/js is injected on demand and cached by the browser thereafter.
+ *
+ * The build is SELF-HOSTED (public/vendor/opencv.js, official 4.x build from
+ * docs.opencv.org) — the docs server is not a CDN and its versioned paths
+ * have broken before (a 4.10.0 URL 404'd in the field and took calibration
+ * down with it). Local first; the official URL stays as a fallback for
+ * exotic hosting setups that strip large static files.
  *
  * // TODO(scale): move the calibration CV pass into a Worker (OffscreenCanvas)
  * // so 4K-frame processing can't jank the UI thread on low-end phones.
  */
 
-// The official versioned build from docs.opencv.org.
-const OPENCV_URL = "https://docs.opencv.org/4.10.0/opencv.js";
-const LOAD_TIMEOUT_MS = 60_000;
+const SOURCES = [
+  "/vendor/opencv.js", // self-hosted official build — CSP 'self', no third party
+  "https://docs.opencv.org/4.x/opencv.js", // official fallback
+];
+const FETCH_TIMEOUT_MS = 60_000;
+const INIT_TIMEOUT_MS = 25_000;
 
 // OpenCV.js has no TS types; we intentionally treat it as `any` at this
 // boundary and keep all cv usage inside the calibration modules.
@@ -19,47 +28,105 @@ export type CvModule = any;
 let cvPromise: Promise<CvModule> | null = null;
 
 export function loadOpenCv(): Promise<CvModule> {
-  if (cvPromise) return cvPromise;
-  cvPromise = new Promise<CvModule>((resolve, reject) => {
-    const w = window as unknown as { cv?: CvModule };
+  if (!cvPromise) {
+    cvPromise = loadFromSources().catch((e) => {
+      cvPromise = null; // allow a retry (e.g. network came back)
+      throw e;
+    });
+  }
+  return cvPromise;
+}
 
-    const settle = (cv: CvModule) => {
-      // Newer builds expose cv as a promise-like factory; older ones fire
-      // onRuntimeInitialized. Handle both.
-      if (typeof cv?.then === "function") {
-        cv.then(resolve, reject);
-      } else if (cv?.Mat) {
-        resolve(cv);
-      } else if (cv) {
-        cv.onRuntimeInitialized = () => resolve(cv);
-      } else {
-        reject(new Error("OpenCV loaded but no cv global appeared"));
-      }
-    };
+async function loadFromSources(): Promise<CvModule> {
+  const w = window as unknown as { cv?: CvModule };
+  // Already present (retry after an init timeout, or a hot reload).
+  if (w.cv) return waitForInit(w);
 
-    if (w.cv) {
-      settle(w.cv);
-      return;
+  let lastError = "";
+  for (const src of SOURCES) {
+    try {
+      await injectScript(src);
+    } catch (e) {
+      lastError = (e as Error).message;
+      console.error(`[pd] OpenCV source failed: ${src}`, e);
+      continue; // script never executed — safe to try the next source
     }
+    // The script executed — from here on, retrying another copy would
+    // double-define the module, so succeed or fail on this one.
+    return waitForInit(w);
+  }
+  throw new Error(
+    `The measurement toolkit (OpenCV) couldn't be downloaded (${lastError || "no source reachable"}). ` +
+      "Check your connection and try again.",
+  );
+}
 
+function injectScript(src: string): Promise<void> {
+  return new Promise((resolve, reject) => {
     const script = document.createElement("script");
-    script.src = OPENCV_URL;
+    script.src = src;
     script.async = true;
     const timer = window.setTimeout(() => {
       script.remove();
-      cvPromise = null; // allow a retry
-      reject(new Error("OpenCV.js load timed out"));
-    }, LOAD_TIMEOUT_MS);
+      reject(new Error("download timed out"));
+    }, FETCH_TIMEOUT_MS);
     script.onload = () => {
       window.clearTimeout(timer);
-      settle(w.cv);
+      resolve();
     };
     script.onerror = () => {
       window.clearTimeout(timer);
-      cvPromise = null; // allow a retry
-      reject(new Error("OpenCV.js failed to load — check your connection"));
+      script.remove();
+      reject(new Error("fetch failed"));
     };
     document.head.appendChild(script);
   });
-  return cvPromise;
+}
+
+/**
+ * The script has executed; wait for the wasm runtime to come up. Handles all
+ * three shapes OpenCV.js builds have shipped: a thenable factory (modern 4.x),
+ * an onRuntimeInitialized hook, and an already-initialized module — plus a
+ * poll as a belt-and-braces catch-all.
+ */
+function waitForInit(w: { cv?: CvModule }): Promise<CvModule> {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const ok = (cv: CvModule) => {
+      if (!settled && cv?.Mat) {
+        settled = true;
+        window.clearInterval(poll);
+        window.clearTimeout(timer);
+        resolve(cv);
+      }
+    };
+    const timer = window.setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      window.clearInterval(poll);
+      reject(
+        new Error(
+          "The measurement toolkit (OpenCV) loaded but failed to start — reload the page and try again.",
+        ),
+      );
+    }, INIT_TIMEOUT_MS);
+
+    const cv = w.cv;
+    if (cv && typeof cv.then === "function") {
+      // Modern builds: `cv` is a promise resolving to the module.
+      (cv as PromiseLike<CvModule>).then(
+        (m) => {
+          w.cv = m; // future callers see the resolved module
+          ok(m);
+        },
+        () => undefined, // poll/timeout decide
+      );
+    } else if (cv && !cv.Mat) {
+      cv.onRuntimeInitialized = () => ok(w.cv);
+    }
+    ok(w.cv);
+    // Poll as a catch-all — cheap, and covers builds that replace window.cv
+    // after we've read it.
+    const poll = window.setInterval(() => ok(w.cv), 150);
+  });
 }

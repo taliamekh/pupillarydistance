@@ -182,31 +182,96 @@ function dbg(...args: unknown[]) {
   if (DEBUG_FIT) console.log("[irisFit]", ...args);
 }
 
-function refineFromImage(centerFrame: Pt, seed: IrisEllipse, roi: GrayRoi): IrisEllipse | null {
-  const g = roi.gray;
-  const r0 = (seed.majorAxisPx + seed.minorAxisPx) / 4; // seed mean radius
-  if (r0 < 4) return dbg("r0 too small", r0), null; // too small to refine — resolution floor
+// ---------------------------------------------------------------------------
+// Generalized subpixel radial edge → ellipse fit
+//
+// Shared by the iris (horizontal sectors, signed dark→light limbus) and the
+// coin calibration (full circle, unsigned polarity — coins can be darker or
+// shinier than skin). Using the SAME gradient-peak edge definition on both
+// sides of the calibration ratio means any residual sub-pixel bias of the
+// edge locator cancels in irisMm = coinMm · (irisPx / coinPx).
+// ---------------------------------------------------------------------------
 
-  // Work in ROI-local coords.
-  const cx = centerFrame.x - roi.originX;
-  const cy = centerFrame.y - roi.originY;
+export interface RadialEdgeOpts {
+  /** Angular sectors (degrees) to cast rays into. */
+  sectorsDeg: [number, number][];
+  /** Total ray count, distributed across sectors by angular span. */
+  rays: number;
+  /** true → only dark→light transitions count (limbus); false → |gradient|. */
+  signedDarkToLight: boolean;
+  /** Radial search range as multiples of r0. */
+  rSearch: [number, number];
+  /** Accept edges only within this band (× r0). */
+  rAccept: [number, number];
+  minPoints: number;
+}
+
+export const IRIS_EDGE_OPTS: RadialEdgeOpts = {
+  // Horizontal-ish sectors on both sides; eyelids live in the vertical ones.
+  sectorsDeg: [
+    [-RAY_HALF_SECTOR_DEG, RAY_HALF_SECTOR_DEG],
+    [180 - RAY_HALF_SECTOR_DEG, 180 + RAY_HALF_SECTOR_DEG],
+  ],
+  rays: RAYS_PER_SECTOR * 2,
+  signedDarkToLight: true,
+  rSearch: [R_SEARCH_MIN, R_SEARCH_MAX],
+  rAccept: [EDGE_ACCEPT_MIN, EDGE_ACCEPT_MAX],
+  minPoints: MIN_EDGE_POINTS,
+};
+
+export const COIN_EDGE_OPTS: RadialEdgeOpts = {
+  sectorsDeg: [[0, 360]],
+  rays: 48,
+  signedDarkToLight: false,
+  rSearch: [0.72, 1.32],
+  rAccept: [0.8, 1.24],
+  minPoints: 30,
+};
+
+export interface RadialEdgeFit {
+  centerLocal: Pt; // in the Gray's coordinate frame
+  majorAxisPx: number;
+  minorAxisPx: number;
+  angleDeg: number;
+  fitResidual: number;
+  points: number;
+}
+
+/**
+ * Locate a roughly-circular edge around (cx, cy) with expected radius r0 by
+ * sampling radial intensity profiles and finding gradient peaks with
+ * parabolic subpixel interpolation, then least-squares fit a general conic.
+ */
+export function fitRadialEdgeEllipse(
+  g: Gray,
+  cx: number,
+  cy: number,
+  r0: number,
+  opts: RadialEdgeOpts,
+): RadialEdgeFit | null {
+  if (r0 < 4) return dbg("r0 too small", r0), null; // resolution floor
   if (cx < 2 || cy < 2 || cx > g.width - 3 || cy > g.height - 3) return dbg("border", cx, cy), null;
 
   const step = Math.max(0.35, r0 / 45);
-  const rMin = R_SEARCH_MIN * r0;
-  const rMax = Math.min(R_SEARCH_MAX * r0, Math.min(g.width, g.height) / 2 - 2);
+  const rMin = opts.rSearch[0] * r0;
+  const rMax = opts.rSearch[1] * r0;
   const nSamples = Math.floor((rMax - rMin) / step);
   if (nSamples < 8) return dbg("nSamples", nSamples), null;
 
-  // Horizontal-ish sectors on both sides; eyelids live in the vertical sectors.
+  // Distribute rays across sectors proportionally to angular span.
+  const spans = opts.sectorsDeg.map(([a, b]) => b - a);
+  const totalSpan = spans.reduce((a, b) => a + b, 0);
   const angles: number[] = [];
-  for (let i = 0; i < RAYS_PER_SECTOR; i++) {
-    const a = -RAY_HALF_SECTOR_DEG + (2 * RAY_HALF_SECTOR_DEG * i) / (RAYS_PER_SECTOR - 1);
-    angles.push((a * Math.PI) / 180); // temporal side
-    angles.push(((a + 180) * Math.PI) / 180); // nasal side
+  for (let s = 0; s < opts.sectorsDeg.length; s++) {
+    const [a0, a1] = opts.sectorsDeg[s];
+    const n = Math.max(2, Math.round((opts.rays * spans[s]) / totalSpan));
+    for (let i = 0; i < n; i++) {
+      const a = a0 + ((a1 - a0) * (i + 0.5)) / n;
+      angles.push((a * Math.PI) / 180);
+    }
   }
 
-  const edges: Pt[] = []; // ROI-local edge points
+  const edges: Pt[] = [];
   const profile = new Float32Array(nSamples);
   for (const theta of angles) {
     const ct = Math.cos(theta);
@@ -220,13 +285,12 @@ function refineFromImage(centerFrame: Pt, seed: IrisEllipse, roi: GrayRoi): Iris
       if (v < rayMin) rayMin = v;
       if (v > rayMax) rayMax = v;
     }
-    // Contrast is judged per ray — the ray crosses iris→sclera, so its own
-    // min/max IS the relevant dynamic range (a global patch statistic would be
-    // dominated by skin/eyelid area). Flat rays carry no edge information.
+    // Contrast is judged per ray — the ray crosses the edge, so its own
+    // min/max IS the relevant dynamic range (a global patch statistic would
+    // be dominated by skin/background). Flat rays carry no edge information.
     const rayContrast = rayMax - rayMin;
     if (rayContrast < 12) continue;
     // Light smoothing ([1 2 3 2 1]/9) tames sensor noise and specular glints.
-    // Then find the strongest dark→light transition (iris → sclera).
     let bestI = -1;
     let bestD = Math.max(6, rayContrast * MIN_EDGE_CONTRAST_FRAC);
     const sm = (i: number) => {
@@ -236,8 +300,12 @@ function refineFromImage(centerFrame: Pt, seed: IrisEllipse, roi: GrayRoi): Iris
       const i4 = Math.min(nSamples - 1, i + 2);
       return (profile[i0] + 2 * profile[i1] + 3 * profile[i] + 2 * profile[i3] + profile[i4]) / 9;
     };
-    for (let i = 2; i < nSamples - 2; i++) {
+    const grad = (i: number) => {
       const d = sm(i + 1) - sm(i - 1); // central difference
+      return opts.signedDarkToLight ? d : Math.abs(d);
+    };
+    for (let i = 2; i < nSamples - 2; i++) {
+      const d = grad(i);
       if (d > bestD) {
         bestD = d;
         bestI = i;
@@ -245,20 +313,56 @@ function refineFromImage(centerFrame: Pt, seed: IrisEllipse, roi: GrayRoi): Iris
     }
     if (bestI < 3 || bestI > nSamples - 4) continue;
     // Parabolic subpixel refinement on the gradient peak.
-    const dm = sm(bestI) - sm(bestI - 2);
-    const d0 = sm(bestI + 1) - sm(bestI - 1);
-    const dp = sm(bestI + 2) - sm(bestI);
+    const dm = grad(bestI - 1);
+    const d0 = grad(bestI);
+    const dp = grad(bestI + 1);
     const denom = dm - 2 * d0 + dp;
     let delta = 0;
     if (Math.abs(denom) > 1e-9) delta = Math.max(-1, Math.min(1, (0.5 * (dm - dp)) / denom));
     const rEdge = rMin + (bestI + delta) * step;
-    if (rEdge < EDGE_ACCEPT_MIN * r0 || rEdge > EDGE_ACCEPT_MAX * r0) continue;
+    if (rEdge < opts.rAccept[0] * r0 || rEdge > opts.rAccept[1] * r0) continue;
     edges.push({ x: cx + rEdge * ct, y: cy + rEdge * st });
   }
 
-  if (edges.length < MIN_EDGE_POINTS) return dbg("edges", edges.length), null;
+  if (edges.length < opts.minPoints) return dbg("edges", edges.length), null;
 
-  // Least-squares general conic around the seed centre for conditioning.
+  return conicFromEdges(edges, cx, cy, r0);
+}
+
+function refineFromImage(centerFrame: Pt, seed: IrisEllipse, roi: GrayRoi): IrisEllipse | null {
+  const g = roi.gray;
+  const r0 = (seed.majorAxisPx + seed.minorAxisPx) / 4; // seed mean radius
+
+  // Work in ROI-local coords.
+  const cx = centerFrame.x - roi.originX;
+  const cy = centerFrame.y - roi.originY;
+
+  const fit = fitRadialEdgeEllipse(g, cx, cy, r0, IRIS_EDGE_OPTS);
+  if (!fit) return null;
+
+  // Sanity vs the landmark seed — refinement must agree with the topology.
+  const centerShift = Math.hypot(fit.centerLocal.x - cx, fit.centerLocal.y - cy);
+  if (centerShift > 0.3 * r0) return dbg("centerShift", centerShift, r0), null;
+  if (fit.majorAxisPx / 2 < 0.7 * r0 || fit.majorAxisPx / 2 > 1.4 * r0)
+    return dbg("axis band", fit.majorAxisPx / 2, r0), null;
+  if (fit.minorAxisPx / fit.majorAxisPx < 0.6)
+    return dbg("aspect", fit.minorAxisPx / fit.majorAxisPx), null;
+
+  return {
+    centerPx: {
+      x: roi.originX + fit.centerLocal.x,
+      y: roi.originY + fit.centerLocal.y,
+    },
+    majorAxisPx: fit.majorAxisPx,
+    minorAxisPx: fit.minorAxisPx,
+    angleDeg: fit.angleDeg,
+    fitResidual: fit.fitResidual,
+    refined: true,
+  };
+}
+
+/** LS conic through the edge points (centered at the seed for conditioning). */
+function conicFromEdges(edges: Pt[], cx: number, cy: number, r0: number): RadialEdgeFit | null {
   const M = [
     [0, 0, 0, 0, 0],
     [0, 0, 0, 0, 0],
@@ -280,14 +384,9 @@ function refineFromImage(centerFrame: Pt, seed: IrisEllipse, roi: GrayRoi): Iris
   if (!sol) return dbg("singular"), null;
   const ellipse = conicToEllipse(sol[0], sol[1], sol[2], sol[3], sol[4]);
   if (!ellipse) return dbg("not ellipse", sol), null;
-
-  // Sanity vs the landmark seed — refinement must agree with the topology.
-  const centerShift = Math.hypot(ellipse.center.x, ellipse.center.y);
-  if (centerShift > 0.3 * r0) return dbg("centerShift", centerShift, r0), null;
-  if (ellipse.semiMajor < 0.7 * r0 || ellipse.semiMajor > 1.4 * r0)
+  // Basic shape sanity relative to the search seed (callers add their own).
+  if (ellipse.semiMajor < 0.55 * r0 || ellipse.semiMajor > 1.6 * r0)
     return dbg("axis band", ellipse.semiMajor, r0), null;
-  if (ellipse.semiMinor / ellipse.semiMajor < 0.6)
-    return dbg("aspect", ellipse.semiMinor / ellipse.semiMajor), null;
 
   // Geometric residual ≈ |Q(p)| / |∇Q(p)|, normalized by the semi-major axis.
   const [A, B, C, D, E] = sol;
@@ -304,14 +403,11 @@ function refineFromImage(centerFrame: Pt, seed: IrisEllipse, roi: GrayRoi): Iris
   const fitResidual = residSum / edges.length / ellipse.semiMajor;
 
   return {
-    centerPx: {
-      x: roi.originX + cx + ellipse.center.x,
-      y: roi.originY + cy + ellipse.center.y,
-    },
+    centerLocal: { x: cx + ellipse.center.x, y: cy + ellipse.center.y },
     majorAxisPx: 2 * ellipse.semiMajor,
     minorAxisPx: 2 * ellipse.semiMinor,
     angleDeg: ellipse.angleDeg,
     fitResidual,
-    refined: true,
+    points: edges.length,
   };
 }

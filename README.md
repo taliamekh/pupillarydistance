@@ -59,7 +59,10 @@ Cameras need a **secure context**. Two options:
   the certificate warning.
 
 First load fetches the MediaPipe model/wasm from the official CDN (cached
-thereafter); OpenCV.js loads lazily only when you calibrate.
+thereafter). OpenCV.js is **self-hosted** in `public/vendor/opencv.js`
+(official 4.x build — vendored because docs.opencv.org is not a CDN and its
+versioned URLs have broken in the field) and loads lazily only when you
+calibrate.
 
 ## Deploy
 
