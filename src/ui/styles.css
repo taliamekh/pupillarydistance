@@ -33,6 +33,14 @@
   box-sizing: border-box;
 }
 
+/* The hidden attribute's UA style (display: none) loses to any author
+   `display` — and most panels here are flex. Without this reset every
+   "hidden" camera-screen panel (error, countdown, ring, calib) renders
+   stacked on top of the video. Field-debugged the hard way. */
+[hidden] {
+  display: none !important;
+}
+
 html,
 body {
   margin: 0;

@@ -134,21 +134,8 @@ export class WebRgbAdapter implements CaptureAdapter {
     const trackerPromise = this.getTracker();
     trackerPromise.catch(() => undefined);
 
-    let stream: MediaStream;
-    try {
-      stream = await navigator.mediaDevices.getUserMedia({
-        audio: false,
-        video: {
-          facingMode: "user",
-          // Ask for the moon; browsers degrade ideals gracefully (spec §2).
-          width: { ideal: 3840 },
-          height: { ideal: 2160 },
-          frameRate: { ideal: 30 },
-        },
-      });
-    } catch (e) {
-      throw mapGetUserMediaError(e);
-    }
+    const stream = await this.acquireStream(gen);
+    if (!stream) return; // superseded while acquiring
     if (gen !== this.startGen) {
       // Superseded while the permission prompt was up — release quietly.
       stream.getTracks().forEach((t) => t.stop());
@@ -228,6 +215,102 @@ export class WebRgbAdapter implements CaptureAdapter {
   }
 
   // -------------------------------------------------------------------------
+
+  /**
+   * getUserMedia with timeouts and retries — field-debugged: some USB webcams
+   * (observed: "USB 2.0 Camera 0806:0806" on Windows/Chrome) leave the FIRST
+   * request after a cold page load pending FOREVER, while an identical retry
+   * resolves instantly. Never wait unboundedly:
+   *
+   *   - permission already granted → tight timeouts (6 s / 5 s / 5 s)
+   *   - permission prompt may be showing → generous first timeout so a human
+   *     reading the dialog isn't cut off
+   *   - abandoned attempts that resolve late get their tracks stopped so they
+   *     can't hold the device
+   *   - NotAllowedError stops the retry chain (re-prompting is hostile)
+   *
+   * Returns null when this start was superseded mid-acquire.
+   */
+  private async acquireStream(gen: number): Promise<MediaStream | null> {
+    const full: MediaStreamConstraints = {
+      audio: false,
+      video: {
+        facingMode: "user",
+        // Ask for the moon; browsers degrade ideals gracefully (spec §2).
+        width: { ideal: 3840 },
+        height: { ideal: 2160 },
+        frameRate: { ideal: 30 },
+      },
+    };
+    const bare: MediaStreamConstraints = { audio: false, video: { facingMode: "user" } };
+
+    let granted = false;
+    try {
+      const st = await navigator.permissions.query({ name: "camera" as PermissionName });
+      granted = st.state === "granted";
+    } catch {
+      /* Safari/older browsers — assume a prompt might appear */
+    }
+
+    const attempts: { constraints: MediaStreamConstraints; timeoutMs: number }[] = granted
+      ? [
+          { constraints: full, timeoutMs: 6000 },
+          { constraints: full, timeoutMs: 5000 },
+          { constraints: bare, timeoutMs: 5000 },
+        ]
+      : [
+          { constraints: full, timeoutMs: 45000 }, // human may be reading the prompt
+          { constraints: full, timeoutMs: 6000 },
+          { constraints: bare, timeoutMs: 6000 },
+        ];
+
+    let lastError: unknown = null;
+    let timedOut = false;
+    for (const { constraints, timeoutMs } of attempts) {
+      if (gen !== this.startGen) return null;
+      const request = navigator.mediaDevices.getUserMedia(constraints);
+      const outcome = await Promise.race([
+        request.then(
+          (s) => ({ kind: "ok" as const, s }),
+          (e) => ({ kind: "err" as const, e }),
+        ),
+        new Promise<{ kind: "timeout" }>((r) =>
+          window.setTimeout(() => r({ kind: "timeout" }), timeoutMs),
+        ),
+      ]);
+
+      if (outcome.kind === "ok") {
+        if (gen !== this.startGen) {
+          outcome.s.getTracks().forEach((t) => t.stop());
+          return null;
+        }
+        return outcome.s;
+      }
+      if (outcome.kind === "err") {
+        lastError = outcome.e;
+        const name = (outcome.e as DOMException)?.name;
+        if (name === "NotAllowedError" || name === "PermissionDeniedError") break;
+        continue;
+      }
+      // Timed out: abandon this request, but if the driver wakes up later,
+      // release the stream immediately so it can't squat on the camera.
+      timedOut = true;
+      console.warn(`[pd] getUserMedia unresponsive after ${timeoutMs} ms — retrying`);
+      request.then(
+        (s) => s.getTracks().forEach((t) => t.stop()),
+        () => undefined,
+      );
+    }
+
+    if (lastError) throw mapGetUserMediaError(lastError);
+    if (timedOut) {
+      throw new CameraError(
+        "in-use",
+        "The camera isn't responding — it may still be waking up or held by another app. Close other apps/tabs that use it and try again.",
+      );
+    }
+    return null; // superseded
+  }
 
   private async applyFocusMode(track: MediaStreamTrack): Promise<void> {
     try {

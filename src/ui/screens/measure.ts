@@ -149,8 +149,11 @@ export function measureScreen(orch: Orchestrator): ScreenInstance {
 
   const overlay = new CameraOverlay(canvas, video, orch);
   overlay.start();
-  // Start after the element lands in the DOM (layout box for the overlay).
-  requestAnimationFrame(() => void orch.startCamera(video));
+  // Start on a microtask, NOT requestAnimationFrame: rAF is suspended in
+  // hidden/occluded tabs (Windows Chrome marks fully-occluded windows hidden),
+  // which left the camera permanently "starting" — field-debugged. Nothing
+  // here needs layout; the overlay sizes itself via ResizeObserver.
+  queueMicrotask(() => void orch.startCamera(video));
 
   // --- fine-grained updates -------------------------------------------------
   const setChip = (c: Chip, ok: boolean, okText: string, badText: string, warn = false) => {
