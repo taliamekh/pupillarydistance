@@ -52,6 +52,13 @@ The **currently implemented web path** uses OpenCV Hough/connected-arc coin
 detection and handwritten iris refinement. Real testing has not produced a
 trustworthy calibration. Treat it as legacy and do not describe it as working.
 
+**Phase 0 of v2 is complete.** `src/main.ts` now loads only the safety shell in
+`src/v2/`; the normal website cannot display a legacy PD result. V2 contracts,
+coordinate transforms, capability profiles, provider selection, workflow
+states, worker freshness guards, and dependency-isolation tests exist. Phase 1
+oracle capture/replay and annotation tools are next. No v2 measurement or model
+exists yet. Read `docs/PHASE_0_REPORT.md` for the evidence.
+
 The **proposed v2 target** is an isolated rebuild:
 
 1. Run an oracle study with manual coin/eye labels before training to prove the

@@ -1,6 +1,6 @@
 # PD Measure v2 test and release contract
 
-**Status:** proposed test contract; commands are not implemented yet
+**Status:** active test contract; Phase 0 architecture commands are implemented
 
 **Applies to:** the clean v2 rebuild in `REBUILD_PLAN.md`
 
@@ -8,11 +8,13 @@ The old detector is not the quality bar. V2 is compared with manual truth,
 physical truth, explicit error budgets, and user completion—not with a failed
 calibration.
 
-## Planned operator commands
+## Operator commands
 
 Add a command to `package.json` only after its implementation and tests exist:
 
 ```bash
+npm run test:v2            # implemented: focused v2 foundation tests
+npm run v2:verify          # implemented: v2 tests, typecheck, and build
 npm run v2:doctor          # check Node, Python 3.12, GPU, models, and local tools
 npm run v2:data:check      # validate labels, consent, provenance, duplicates, splits
 npm run v2:oracle          # calculate the best possible result from manual labels
@@ -22,8 +24,10 @@ npm run v2:evaluate        # offline model and PD-equivalent evaluation
 npm run v2:export          # verified ONNX export plus model cards
 npm run v2:replay          # end-to-end recorded-video state-machine tests
 npm run v2:browser         # browser correctness, performance, privacy, and UI tests
-npm run v2:verify          # all implemented v2 checks
 ```
+
+Commands below `v2:verify` in that list remain planned and must not be described
+as runnable until their corresponding phase implements them.
 
 No command uploads media, spends money, publishes a model, or changes the frozen
 test set without a separate explicit operator action.

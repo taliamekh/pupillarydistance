@@ -6,14 +6,15 @@ for current implementation.
 | Document | Status | Purpose |
 |---|---|---|
 | [`CURRENT_PLAN.md`](CURRENT_PLAN.md) | **Canonical now** | Short statement of the clean v2 rebuild, boundaries, and next steps. |
-| [`REBUILD_PLAN.md`](REBUILD_PLAN.md) | **Current proposed build** | Complete redesign, model choices, data route, phases, owner needs, and risks. |
+| [`PHASE_0_REPORT.md`](PHASE_0_REPORT.md) | **Completed phase evidence** | What the v2 safety foundation built, tested, and deliberately excluded. |
+| [`REBUILD_PLAN.md`](REBUILD_PLAN.md) | **Approved build in progress** | Complete redesign, model choices, data route, phases, owner needs, and risks. |
 | [`REBUILD_TESTING.md`](REBUILD_TESTING.md) | **Current release contract** | Oracle, data, model, replay, browser, privacy, and physical promotion gates. |
 | [`RESEARCH_NOTES.md`](RESEARCH_NOTES.md) | **Current evidence** | Primary/official research and the design consequences drawn from it. |
 | [`ML_CALIBRATION_PLAN.md`](ML_CALIBRATION_PLAN.md) | **Superseded** | Earlier hybrid plan retained to show why “ML plus old detector” was abandoned. |
 | [`ML_TESTING.md`](ML_TESTING.md) | **Superseded** | Earlier baseline-comparison contract; never use for v2 promotion. |
 | [`CALIBRATION_DECISIONS.md`](CALIBRATION_DECISIONS.md) | **Durable decision history** | Methods tried, failures, reasons, regression requirements, and the ML pivot. |
 | [`DEBUGLOG.md`](DEBUGLOG.md) | **Field evidence log** | What happened in real tests, what changed, and what did or did not help. |
-| [`TESTING.md`](TESTING.md) | **Runnable legacy application** | How to run the current code while v2 does not yet exist; not accuracy evidence. |
+| [`TESTING.md`](TESTING.md) | **Legacy developer tests** | Historical runbook retained for detector regression evidence; the legacy UI is no longer the production entry point. |
 | [`../VALIDATION.md`](../VALIDATION.md) | **Physical validation** | Repeatability, ground truth, error budget, and accuracy evidence. |
 | [`SPEC.md`](SPEC.md) | **Historical specification** | Original product/build plan; use for geometry only when it does not conflict with current documents. |
 

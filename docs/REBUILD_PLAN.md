@@ -1,10 +1,12 @@
 # PD Measure v2 rebuild plan
 
-**Status:** proposed plan, awaiting project-owner approval
+**Status:** approved and in progress; Phase 0 complete
 
 **Updated:** 2026-08-03
 
-**Implementation status:** no v2 production code or trained model exists yet
+**Implementation status:** isolated v2 safety shell and contracts exist; no v2
+camera capture, oracle result, trained model, calibration, or PD result exists
+yet
 
 This is the detailed source of truth for the rebuild. It replaces the earlier
 proposal to put a coin keypoint model in front of the existing calibration
@@ -470,7 +472,7 @@ Union and training loss are diagnostic metrics, not the deciding result.
 
 ## Build phases and approval gates
 
-### Phase 0 — safety containment and v2 skeleton
+### Phase 0 — safety containment and v2 skeleton (**complete**)
 
 - Freeze legacy replay fixtures and decision history.
 - Label legacy calibration clearly as non-production.
@@ -481,6 +483,8 @@ Union and training loss are diagnostic metrics, not the deciding result.
 
 **Exit:** the new shell runs without importing old calibration/iris detectors,
 and the existing history remains reproducible only in developer tests.
+
+Completion evidence is recorded in [`PHASE_0_REPORT.md`](PHASE_0_REPORT.md).
 
 ### Phase 1 — oracle feasibility
 

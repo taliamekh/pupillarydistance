@@ -4,15 +4,16 @@
 > trustworthy measurements. Accuracy figures below are design targets, not
 > validated performance. Follow [`docs/CURRENT_PLAN.md`](docs/CURRENT_PLAN.md).
 
-Measure your **pupillary distance (PD)** from a phone front camera or desktop
-webcam — **entirely in the browser**. No image or video ever leaves the device;
-there is no server. In good conditions, after a one-time coin calibration, the
-target accuracy is **≤ 0.7 mm** on a phone and **≤ 1.0 mm** on a webcam
-(glasses tolerance per ANSI Z80.1 is ±2.5 mm).
+PD Measure is a research project rebuilding a way to measure **pupillary
+distance (PD)** from a phone front camera or desktop webcam, with production
+processing intended to stay entirely on the device. The design targets are
+**≤ 0.7 mm** on a suitable phone capture and **≤ 1.0 mm** on a webcam, but
+these are not validated performance and the current safety shell produces no
+measurement.
 
-The point: buying glasses online requires your PD, it's rarely written on the
-prescription, and opticians often charge to measure it. This measures it well
-enough that you don't have to pay again — nothing more.
+The intended purpose is to help with the PD requested when ordering glasses
+online. The project cannot claim it is suitable for that purpose until the
+manual feasibility study and held-out physical validation pass.
 
 > Not a medical device. For prism corrections or strong progressive
 > prescriptions, have an optician confirm your PD.
@@ -23,12 +24,19 @@ The currently implemented OpenCV/handwritten calibration has not produced
 trustworthy real-world calibrations. It is failed legacy behavior, not a
 production baseline or fallback.
 
-The proposed next path is an isolated **v2 rebuild** of coin perception, iris
+The approved path is an isolated **v2 rebuild** of coin perception, iris
 perception, calibration workflow, progress/guidance, diagnostics, and
 validation. Separate small models will handle fingertip-covered coins and
 eyelid-covered irises; new original-resolution verification and several short
 captures will provide measurement evidence. Production models will run in the
 browser and camera frames will not be sent to a cloud inference API.
+
+**Phase 0 is complete:** the normal website now loads only an isolated v2
+safety shell. It cannot import the failed detectors or show a legacy PD result.
+The foundation defines shared contracts for browser cameras, replay data,
+future phone adapters, local inference, coordinate transforms, workflow states,
+and evidence provenance. See
+[`docs/PHASE_0_REPORT.md`](docs/PHASE_0_REPORT.md).
 
 Before model training, a manual-label oracle study will test whether the coin
 placement and RGB footage can physically support the target accuracy. See
@@ -61,14 +69,16 @@ planning scaffold only; no trained model is present yet.
    (an uncalibrated measurement says ±2.5 mm-class, and can never claim "high"
    confidence).
 
-## Run it
+## Run the current v2 safety shell
 
 Requires Node ≥ 20.
 
 ```bash
 npm install
-npm run dev          # http://localhost:5173  (localhost counts as secure — camera works)
-npm test             # unit tests (engine math and vision fixtures from the spec)
+npm run dev          # http://localhost:5173 (shows v2 status; does not start the camera)
+npm run test:v2      # focused tests for the new v2 foundation
+npm run v2:verify    # v2 tests + typecheck + production build
+npm test             # all unit tests, including frozen legacy regression evidence
 npm run verify       # unit tests + OpenCV integration + typecheck + build
 npm run build        # typecheck + production build to dist/
 npm run preview      # serve the production build locally

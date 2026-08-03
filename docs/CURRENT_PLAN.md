@@ -1,10 +1,10 @@
 # Current plan
 
-**Status:** canonical project direction
+**Status:** canonical project direction; Phase 0 complete
 
 **Updated:** 2026-08-03
 
-**Decision state:** rebuild plan awaiting project-owner approval
+**Decision state:** rebuild approved and started; Phase 1 oracle tooling is next
 
 Read this page first. The detailed plan is
 [`REBUILD_PLAN.md`](REBUILD_PLAN.md), its release contract is
@@ -24,10 +24,13 @@ plan is superseded. PD Measure will be rebuilt as an isolated v2 path covering
 coin perception, iris perception, tracking, calibration workflow, user
 guidance, diagnostics, and validation.
 
-No v2 implementation or trained model exists yet. Building starts only after
-the project owner approves the plan.
+The Phase 0 v2 safety foundation now exists under `src/v2/`. The production
+entry point loads only its honest rebuild-status shell, and an automated import
+test prevents v2 from reaching the failed legacy detectors. No v2 camera
+capture, oracle result, trained model, calibration, or PD result exists yet.
+See [`PHASE_0_REPORT.md`](PHASE_0_REPORT.md) for the completed work and evidence.
 
-## Proposed design to build after authorization
+## Approved design being built
 
 - Use MediaPipe only as a candidate for one-face location, eye/temple crops,
   and coarse pose—not as unverified final iris geometry.
@@ -104,10 +107,10 @@ Every result records actual camera settings, transforms, provider/model
 versions, capabilities, and uncertainty provenance. A sensor or faster runtime
 does not receive a better accuracy class merely because it exists.
 
-## Immediate build order after approval
+## Current build order
 
-1. Quarantine legacy behavior and create the isolated v2 shell.
-2. Build capture/replay, annotation conversion, and oracle evaluation.
+1. **Complete:** quarantine legacy behavior and create the isolated v2 shell.
+2. **Next:** build capture/replay, annotation conversion, and oracle evaluation.
 3. Run the oracle feasibility report and stop/go review.
 4. Build the versioned local data system.
 5. Train and validate the eye model.
