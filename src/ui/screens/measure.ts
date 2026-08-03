@@ -6,6 +6,7 @@
  */
 import { CONFIG } from "../../config";
 import type { AlignChips, AppState, Orchestrator } from "../../orchestrator";
+import { copyCalibrationDiagnostics } from "../../store/calibrationDiagnostics";
 import { h } from "../dom";
 import { icon } from "../icons";
 import { CameraOverlay } from "../overlay";
@@ -115,12 +116,18 @@ export function measureScreen(orch: Orchestrator): ScreenInstance {
   const calib = calibPanel({
     onRestart: () => orch.restartCalibration(),
     onBack: () => orch.goWelcome(),
+    onAssist: () => orch.startAssistedCalibration(),
+    onConfirmAssist: () => orch.confirmAssistedCalibration(),
+    onRetakeAssist: () => orch.resetAssistedCalibration(),
+    onCopyDiagnostics: () => copyCalibrationDiagnostics(),
   });
   calib.el.hidden = true;
 
   const debugHud = h("pre", { class: "debug-hud", hidden: true });
 
   const modeTitle = h("span", { class: "stage-mode" });
+  const phaseTimer = h("span", { class: "stage-timer", hidden: true, "aria-live": "polite" });
+  const stageTools = h("div", { class: "stage-tools" }, phaseTimer, torchBtn);
   const stage = h(
     "div",
     { class: "stage" },
@@ -135,7 +142,7 @@ export function measureScreen(orch: Orchestrator): ScreenInstance {
         icon("back", 17),
       ),
       modeTitle,
-      torchBtn,
+      stageTools,
     ),
     countdown,
     startingNote,
@@ -165,6 +172,7 @@ export function measureScreen(orch: Orchestrator): ScreenInstance {
   function update(state: AppState): void {
     const phase = state.cameraPhase;
     const calibrating = phase === "calibrating";
+    el.classList.toggle("screen--calibration-layout", calibrating);
     modeTitle.textContent = state.cameraMode === "calibrate" ? "Calibrate" : "Measure";
 
     // Camera error
@@ -179,6 +187,23 @@ export function measureScreen(orch: Orchestrator): ScreenInstance {
     // Torch
     torchBtn.hidden = !(state.capabilities?.hasTorch ?? false);
     torchBtn.classList.toggle("stage-btn--active", state.torchOn);
+
+    // Every multi-second action gets an obvious clock in the top-right.
+    let timerText = "";
+    if (calibrating) {
+      const p = state.calibProgress;
+      if (!p || p.phase === "loading-cv") timerText = "Loading…";
+      else if (p.paused) timerText = "Paused";
+      else if (p.secondsRemaining !== null && p.phase !== "failed" && p.phase !== "done") {
+        timerText = `${p.phase === "searching" ? "Find" : "Save"} ${p.secondsRemaining}s`;
+      }
+    } else if (phase === "countdown" && state.countdownValue !== null) {
+      timerText = `${state.countdownValue}s`;
+    } else if (phase === "capturing" && state.captureProgress) {
+      timerText = `${state.captureProgress.secondsRemaining}s`;
+    }
+    phaseTimer.hidden = !timerText;
+    phaseTimer.textContent = timerText;
 
     // Chips — only during measurement alignment.
     chipRow.hidden = phase !== "align";
@@ -216,10 +241,23 @@ export function measureScreen(orch: Orchestrator): ScreenInstance {
       const p = state.captureProgress;
       ringFrac = p.valid / p.target;
       ringText = "Measuring — hold still";
-    } else if (calibrating && state.calibProgress && state.calibProgress.samples > 0) {
+    } else if (
+      calibrating &&
+      state.calibProgress &&
+      state.calibProgress.phase !== "loading-cv" &&
+      state.calibProgress.phase !== "failed" &&
+      state.calibProgress.phase !== "done"
+    ) {
       const p = state.calibProgress;
       ringFrac = p.samples / p.target;
-      ringText = "Capturing reference";
+      ringText =
+        p.phase === "assisted"
+          ? `Manual pictures ${p.samples}/${p.target}`
+          : p.paused
+          ? "Paused for blink — reopen naturally"
+          : p.samplesLeft > 0 || p.samplesRight > 0
+          ? `Saving strict views · L ${p.samplesLeft}/${p.target} · R ${p.samplesRight}/${p.target}`
+          : `Finding reference · ${p.secondsRemaining ?? "—"}s`;
     }
     ringWrap.hidden = ringFrac === null;
     if (ringFrac !== null) {

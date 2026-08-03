@@ -1,12 +1,13 @@
 /**
  * Camera overlay (spec §7.2): face-outline oval + eye-level line + live iris
- * markers, and the detected coin/card outline during calibration.
+ * markers, and the detected coin outline during calibration.
  *
  * The <video> preview is CSS-mirrored (selfie convention); the canvas is NOT —
  * we mirror coordinates in code so any text/labels stay readable.
  */
 import type { Orchestrator } from "../orchestrator";
 import type { Pt } from "../engine/types";
+import { CONFIG } from "../config";
 
 const ACCENT = "#33c6b8";
 const NEUTRAL = "rgba(233, 240, 242, 0.4)";
@@ -16,6 +17,25 @@ export class CameraOverlay {
   private raf = 0;
   private ro: ResizeObserver;
   private dpr = Math.min(window.devicePixelRatio || 1, 2);
+  private readonly onPointerUp = (event: PointerEvent) => {
+    if (this.orch.state.calibProgress?.phase !== "assisted") return;
+    const view = this.orch.assistedCalibrationView();
+    if (!view) return;
+    const rect = this.canvas.getBoundingClientRect();
+    const vw = view.snapshot.width;
+    const vh = view.snapshot.height;
+    const scale = Math.max(rect.width / vw, rect.height / vh);
+    const dx = (rect.width - vw * scale) / 2;
+    const dy = (rect.height - vh * scale) / 2;
+    // The preview is mirrored, so undo that mirror before handing coordinates
+    // to the calibration image.
+    const cssX = event.clientX - rect.left;
+    const cssY = event.clientY - rect.top;
+    this.orch.calibrationTap({
+      x: (rect.width - cssX - dx) / scale,
+      y: (cssY - dy) / scale,
+    });
+  };
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
@@ -24,6 +44,7 @@ export class CameraOverlay {
   ) {
     this.ro = new ResizeObserver(() => this.resize());
     this.ro.observe(canvas.parentElement ?? canvas);
+    this.canvas.addEventListener("pointerup", this.onPointerUp);
     this.resize();
   }
 
@@ -38,6 +59,7 @@ export class CameraOverlay {
   destroy(): void {
     cancelAnimationFrame(this.raf);
     this.ro.disconnect();
+    this.canvas.removeEventListener("pointerup", this.onPointerUp);
   }
 
   private resize(): void {
@@ -74,6 +96,22 @@ export class CameraOverlay {
 
     const locked = state.chips.allOk || phase === "capturing" || phase === "countdown";
     const isCalib = phase === "calibrating";
+    const assistedView = state.calibProgress?.phase === "assisted"
+      ? this.orch.assistedCalibrationView()
+      : null;
+    this.canvas.classList.toggle("stage-overlay--interactive", !!assistedView);
+
+    if (assistedView) {
+      const snapshot = assistedView.snapshot;
+      const scale = Math.max(boxW / snapshot.width, boxH / snapshot.height);
+      const dx = (boxW - snapshot.width * scale) / 2;
+      const dy = (boxH - snapshot.height * scale) / 2;
+      ctx.save();
+      ctx.translate(boxW, 0);
+      ctx.scale(-1, 1);
+      ctx.drawImage(snapshot, dx, dy, snapshot.width * scale, snapshot.height * scale);
+      ctx.restore();
+    }
 
     // --- Guide oval + eye line (skip during calibration: the coin is the star)
     if (!isCalib) {
@@ -118,15 +156,24 @@ export class CameraOverlay {
 
     const map = this.mapper(boxW, boxH);
     const frame = this.orch.lastFrame;
-    const fresh = frame && performance.now() - frame.timestampMs < 400;
+    // Avoid flashing markers off between inference frames on slower phones.
+    const fresh = frame && performance.now() - frame.timestampMs < 800;
 
     // --- Iris markers
     if (map && frame && fresh) {
-      const ok = frame.quality.passed;
       ctx.save();
-      ctx.strokeStyle = ok || locked ? ACCENT : NEUTRAL;
       ctx.lineWidth = 1.5;
-      for (const iris of [frame.irisLeftPx, frame.irisRightPx]) {
+      for (const { iris, ear } of [
+        { iris: frame.irisLeftPx, ear: frame.quality.earLeft },
+        { iris: frame.irisRightPx, ear: frame.quality.earRight },
+      ]) {
+        // The iris marker communicates "iris detected", independently from
+        // pose, lighting, distance, or stillness. Those have their own chips.
+        const irisOk =
+          ear >= CONFIG.gates.minEar &&
+          iris.majorAxisPx > 4 &&
+          iris.fitResidual <= CONFIG.gates.maxFitResidual;
+        ctx.strokeStyle = irisOk ? ACCENT : NEUTRAL;
         const c = map(iris.centerPx);
         const vw = this.video.videoWidth;
         const scale = Math.max(boxW / vw, boxH / this.video.videoHeight);
@@ -136,7 +183,7 @@ export class CameraOverlay {
         ctx.stroke();
         ctx.beginPath();
         ctx.arc(c.x, c.y, 1.6, 0, Math.PI * 2);
-        ctx.fillStyle = ok || locked ? ACCENT : NEUTRAL;
+        ctx.fillStyle = irisOk ? ACCENT : NEUTRAL;
         ctx.fill();
       }
       ctx.restore();
@@ -174,6 +221,27 @@ export class CameraOverlay {
           0,
           Math.PI * 2,
         );
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    if (isCalib && map && assistedView?.points.length) {
+      ctx.save();
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.9)";
+      ctx.fillStyle = ACCENT;
+      ctx.lineWidth = 2;
+      const points = assistedView.points.map(map);
+      if (points.length === 2) {
+        ctx.beginPath();
+        ctx.moveTo(points[0].x, points[0].y);
+        ctx.lineTo(points[1].x, points[1].y);
+        ctx.stroke();
+      }
+      for (const point of points) {
+        ctx.beginPath();
+        ctx.arc(point.x, point.y, 6, 0, Math.PI * 2);
+        ctx.fill();
         ctx.stroke();
       }
       ctx.restore();

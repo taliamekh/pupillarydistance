@@ -24,7 +24,7 @@ export function welcomeScreen(orch: Orchestrator): ScreenInstance {
         "div",
         { class: "status-pill", role: "status" },
         icon("coin", 15),
-        h("span", { text: "Not yet calibrated — takes ~30 s with any coin or bank card" }),
+        h("span", { text: "Not yet calibrated — requires a supported Canadian or U.S. coin" }),
       );
 
   const actions = cal
@@ -78,7 +78,7 @@ export function welcomeScreen(orch: Orchestrator): ScreenInstance {
     !cal && !noCamera
       ? h("p", {
           class: "micro",
-          text: "Calibration measures your true iris size against a coin held beside your eye — that one step is what unlocks the accuracy. You can skip it, but the result will be a ±2.5 mm estimate.",
+          text: "Calibration measures your true iris size against a supported Canadian or U.S. coin held beside your eye. Other countries' coins and cards are not supported. You can skip calibration, but the result will be a ±2.5 mm estimate.",
         })
       : null,
     h("p", {

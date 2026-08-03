@@ -66,6 +66,11 @@ export class FaceTracker {
         baseOptions: { modelAssetPath: MODEL_URL, delegate },
         runningMode: "VIDEO",
         numFaces: 1,
+        // One face lets MediaPipe track the previous frame. Slightly stronger
+        // thresholds reduce jumps from weak, partly occluded detections.
+        minFaceDetectionConfidence: 0.6,
+        minFacePresenceConfidence: 0.6,
+        minTrackingConfidence: 0.65,
         outputFacialTransformationMatrixes: true,
         outputFaceBlendshapes: false,
       }) as const;

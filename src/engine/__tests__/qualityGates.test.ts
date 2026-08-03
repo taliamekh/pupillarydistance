@@ -147,6 +147,11 @@ describe("QualityEvaluator (spec §5.7)", () => {
     expect(q.distanceMm).toBeLessThan(420);
   });
 
+  it("accepts naturally narrow open eyes without requiring a wide stare", () => {
+    const q = evaluator.evaluate({ ...goodInput(), earLeft: 0.17, earRight: 0.18 });
+    expect(q.failures).not.toContain("blink");
+  });
+
   it.each([
     ["blink", { earLeft: 0.1 }],
     ["yaw", { pose: { yawDeg: 3, pitchDeg: 0, rollDeg: 0 } }],

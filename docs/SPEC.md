@@ -1,7 +1,12 @@
 # Pupillary Distance (PD) Measurement Web App — Build Specification
 
-> Archived verbatim from the research/planning phase; this is the spec the v1
-> implementation was built against. See README.md for what shipped.
+> **Historical product/geometry specification.** This is the research plan the
+> initial implementation was built against. The calibration strategy has since
+> pivoted to an isolated v2 rebuild. Read
+> [`CURRENT_PLAN.md`](CURRENT_PLAN.md) and
+> [`REBUILD_PLAN.md`](REBUILD_PLAN.md) before using this document
+> for new calibration work. It remains useful for product intent and PD
+> geometry where it does not conflict with the current plan.
 
 **For: Claude Code (one-shot build)**
 **Author of spec: research + planning phase (do not re-scope; build to this spec).**

@@ -5,6 +5,11 @@
 import { CONFIG } from "../../config";
 import type { Orchestrator } from "../../orchestrator";
 import { REFERENCES } from "../../scale/coinCalibration";
+import {
+  calibrationDiagnosticsCount,
+  clearCalibrationDiagnostics,
+  copyCalibrationDiagnostics,
+} from "../../store/calibrationDiagnostics";
 import { h } from "../dom";
 import { icon } from "../icons";
 import type { ScreenInstance } from "./types";
@@ -19,8 +24,14 @@ export function settingsScreen(orch: Orchestrator): ScreenInstance {
       id: "ref-select",
       onchange: () => orch.updateSettings({ referenceId: refSelect.value }),
     },
-    ...REFERENCES.map((r) =>
-      h("option", { value: r.id, selected: r.id === s.settings.referenceId, text: r.label }),
+    ...(["Canada", "United States"] as const).map((country) =>
+      h(
+        "optgroup",
+        { label: country },
+        ...REFERENCES.filter((r) => r.country === country).map((r) =>
+          h("option", { value: r.id, selected: r.id === s.settings.referenceId, text: r.label }),
+        ),
+      ),
     ),
   ) as HTMLSelectElement;
 
@@ -82,6 +93,32 @@ export function settingsScreen(orch: Orchestrator): ScreenInstance {
       ? `L ${cal.irisMmLeft.toFixed(2)} / R ${cal.irisMmRight.toFixed(2)} mm · ${cal.samples} frames · ${new Date(cal.capturedAt).toLocaleDateString()}`
       : "None",
   });
+  const diagnosticValue = h("span", { text: `${calibrationDiagnosticsCount()} recent run(s)` });
+  const diagnosticFeedback = h("span", { class: "micro", role: "status", "aria-live": "polite" });
+  const copyDiagnosticsBtn = h(
+    "button",
+    {
+      class: "btn btn--ghost btn--small",
+      onclick: async () => {
+        diagnosticFeedback.textContent = (await copyCalibrationDiagnostics())
+          ? "Copied — paste the report into the chat."
+          : "Could not copy the report.";
+      },
+    },
+    "Copy diagnostic report",
+  );
+  const clearDiagnosticsBtn = h(
+    "button",
+    {
+      class: "btn btn--ghost btn--small",
+      onclick: () => {
+        clearCalibrationDiagnostics();
+        diagnosticValue.textContent = "0 recent runs";
+        diagnosticFeedback.textContent = "Diagnostic history cleared.";
+      },
+    },
+    "Clear diagnostics",
+  );
 
   const field = (labelText: string, forId: string, control: HTMLElement, hint?: string) =>
     h(
@@ -123,7 +160,7 @@ export function settingsScreen(orch: Orchestrator): ScreenInstance {
       "section",
       { class: "settings-group", "aria-label": "Measurement" },
       h("h3", { class: "settings-group-title", text: "Measurement" }),
-      field("Calibration reference", "ref-select", refSelect, "The coin or card you hold beside your eye during calibration."),
+      field("Calibration coin", "ref-select", refSelect, "Only the listed Canadian and U.S. coins are supported."),
       field("Reading distance (mm)", "reading-distance", readingInput, "Used for the near/reading PD conversion. 400 mm is typical."),
     ),
 
@@ -155,6 +192,10 @@ export function settingsScreen(orch: Orchestrator): ScreenInstance {
       cal ? clearBtn : h("p", { class: "micro", text: "Nothing stored yet." }),
       cal ? confirmRow : null,
       h("p", { class: "micro", text: "Only these few numbers are ever stored — never any image." }),
+      h("div", { class: "field field--inline" }, h("span", { class: "field-label", text: "Calibration diagnostics" }), diagnosticValue),
+      h("div", { class: "action-row" }, copyDiagnosticsBtn, clearDiagnosticsBtn),
+      diagnosticFeedback,
+      h("p", { class: "micro", text: "Diagnostics contain pass/fail reasons and camera measurements, never photos. Copy them when you want help improving calibration." }),
     ),
 
     h(

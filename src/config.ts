@@ -25,8 +25,9 @@ export const CONFIG = {
     maxYawDeg: 2,
     maxPitchDeg: 2,
     maxRollDeg: 5,
-    /** Eye-aspect-ratio below this = blink / partly closed. Open eyes ≈ 0.25–0.35. */
-    minEar: 0.21,
+    /** Eye-aspect-ratio below this = blink. Natural open-eye shape varies
+     * widely; the iris side-arc fitter no longer needs a fully exposed circle. */
+    minEar: 0.16,
     minDistanceMm: 250,
     maxDistanceMm: 700,
     /** Variance-of-Laplacian on the eye ROI (downscaled to a fixed 96 px height
@@ -52,15 +53,27 @@ export const CONFIG = {
     stillFracPerFrame: 0.0016,
     stillWindowFrames: 8,
     /** If no VisionFrame arrived for this long, show "no face". */
-    faceTimeoutMs: 450,
+    /** Keep guidance stable on slower phones where face inference may be only
+     * a few frames per second. */
+    faceTimeoutMs: 800,
   },
 
   calibration: {
     targetSamples: 30,
     minSamples: 15,
+    /** Stop an unproductive search instead of leaving the user waiting forever. */
+    acquireTimeoutMs: 30000,
+    /** Consecutive, spatially consistent detections required before sampling. */
+    lockDetections: 3,
+    /** Clean open-eye frames required after a blink before sampling resumes. */
+    openEyeRecoveryFrames: 2,
     maxWindowMs: 20000,
-    /** Coin ellipse must be near-circular (held flat): minor/major ≥ this. */
-    minCoinAxisRatio: 0.85,
+    /** If both eyes are within this many strict samples of the minimum, keep
+     * collecting briefly instead of discarding a nearly complete run. */
+    recoveryWindowMs: 10000,
+    recoveryMaxShortfall: 5,
+    /** Reject an edge-on coin; the ellipse major axis remains its diameter. */
+    minCoinAxisRatio: 0.72,
     /** Sanity band for a human iris (horizontal visible iris diameter). */
     irisMmMin: 9.5,
     irisMmMax: 13.5,

@@ -214,7 +214,7 @@ export interface CalibrationRecord {
   relSigma: number;
   capturedAt: string; // ISO date
   deviceId: string;
-  referenceId: string; // which coin/card was used
+  referenceId: string; // which supported Canadian/U.S. coin was used
   /** Recent per-eye estimates; the stored value is their running median (§6.6). */
   historyLeft: number[];
   historyRight: number[];

@@ -28,6 +28,23 @@ function discPatch(
   return { data, width, height };
 }
 
+/** Hide most of the iris behind synthetic upper/lower eyelids. */
+function eyelidOccludedPatch(
+  width: number,
+  height: number,
+  cx: number,
+  cy: number,
+  radius: number,
+): Gray {
+  const patch = discPatch(width, height, cx, cy, radius);
+  const openingHalfHeight = radius * 0.22; // only ~44% of the iris height is visible
+  for (let y = 0; y < height; y++) {
+    if (Math.abs(y - cy) <= openingHalfHeight) continue;
+    for (let x = 0; x < width; x++) patch.data[y * width + x] = 145;
+  }
+  return patch;
+}
+
 function ringAround(c: Pt, r: number): Pt[] {
   return [
     { x: c.x + r, y: c.y },
@@ -128,6 +145,22 @@ describe("fitIris refined (subpixel limbus, spec §5.2)", () => {
     // Major axis should track the LONG (horizontal) direction.
     expect(out.majorAxisPx / 2).toBeGreaterThan(14.9);
     expect(out.majorAxisPx / 2).toBeLessThan(15.6);
+  });
+
+  it("measures side arcs when eyelids hide most of the iris circle", () => {
+    const trueC = { x: 70.4, y: 69.7 };
+    const trueR = 15.2;
+    const roi = {
+      gray: eyelidOccludedPatch(140, 140, trueC.x, trueC.y, trueR),
+      originX: 0,
+      originY: 0,
+    };
+    const seed = { x: 70.9, y: 69.2 };
+    const out = fitIris({ center: seed, ring: ringAround(seed, 14.7), roi })!;
+    expect(out.refined).toBe(true);
+    expect(out.majorAxisPx / 2).toBeGreaterThan(trueR - 0.4);
+    expect(out.majorAxisPx / 2).toBeLessThan(trueR + 0.4);
+    expect(Math.abs(out.centerPx.x - trueC.x)).toBeLessThan(0.4);
   });
 
   it("falls back to landmarks when the patch has no usable contrast", () => {

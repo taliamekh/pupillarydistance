@@ -4,7 +4,7 @@
  * otherwise eat the error budget.
  */
 import type { Orchestrator } from "../../orchestrator";
-import { referenceById } from "../../scale/coinCalibration";
+import { REFERENCES, referenceById } from "../../scale/coinCalibration";
 import { h } from "../dom";
 import { icon } from "../icons";
 import type { ScreenInstance } from "./types";
@@ -41,7 +41,6 @@ export function setupScreen(orch: Orchestrator): ScreenInstance {
   const s = orch.state;
   const desktop = s.profile.formFactor === "desktop";
   const calibrating = s.cameraMode === "calibrate";
-  const ref = referenceById(s.settings.referenceId);
 
   const steps: [string, string][] = desktop
     ? [
@@ -58,11 +57,80 @@ export function setupScreen(orch: Orchestrator): ScreenInstance {
       ];
   if (calibrating) {
     steps.push([
-      `Have your ${ref.kind === "card" ? "card" : "coin"} ready`,
-      ref.kind === "card"
-        ? `${ref.label}. You'll press its long edge flat against your brow, facing the camera.`
-        : `${ref.label}. You'll hold it flat against the bony edge right beside one eye — same distance from the camera as your eyes, not on your forehead. (Wrong coin? Change it in Settings.)`,
+      "Have the selected coin ready",
+      "Pinch a small part of its rim and hold it beside one eye. Your fingertips may cover part of the coin; keep two separated parts of the outside edge visible.",
     ]);
+  }
+
+  const coinSelect = h(
+    "select",
+    {
+      class: "field-input coin-select",
+      id: "setup-coin-select",
+      required: "",
+      "aria-describedby": "setup-coin-help",
+    },
+    h("option", { value: "", selected: true, disabled: true }, "Select your coin…"),
+    h(
+      "optgroup",
+      { label: "Canada" },
+      ...REFERENCES.filter((coin) => coin.country === "Canada").map((coin) =>
+        h("option", { value: coin.id, text: coin.label }),
+      ),
+    ),
+    h(
+      "optgroup",
+      { label: "United States" },
+      ...REFERENCES.filter((coin) => coin.country === "United States").map((coin) =>
+        h("option", { value: coin.id, text: coin.label }),
+      ),
+    ),
+  ) as HTMLSelectElement;
+  const coinSelectionStatus = h("p", {
+    class: "coin-selection-status",
+    id: "setup-coin-status",
+    role: "status",
+    text: "Choose a coin before the camera can start.",
+  });
+  const coinPicker = calibrating
+    ? h(
+        "section",
+        { class: "coin-picker", "aria-labelledby": "coin-picker-title" },
+        h("h3", { class: "coin-picker-title", id: "coin-picker-title", text: "Which coin are you using?" }),
+        h("p", {
+          class: "coin-picker-warning",
+          id: "setup-coin-help",
+          text: "Only the listed Canadian and U.S. coins are supported. Coins from other countries and cards will not work.",
+        }),
+        coinSelect,
+        coinSelectionStatus,
+      )
+    : null;
+
+  const openCameraButton = h(
+    "button",
+    {
+      class: "btn btn--primary",
+      disabled: calibrating,
+      "aria-describedby": calibrating ? "setup-coin-status" : undefined,
+      onclick: () => {
+        if (calibrating && !coinSelect.value) return;
+        orch.goCamera();
+      },
+    },
+    icon("camera", 18),
+    calibrating ? "Select a coin to continue" : "Open camera",
+  ) as HTMLButtonElement;
+
+  if (calibrating) {
+    coinSelect.addEventListener("change", () => {
+      if (!coinSelect.value) return;
+      const selected = referenceById(coinSelect.value);
+      orch.updateSettings({ referenceId: selected.id });
+      coinSelectionStatus.textContent = `${selected.label} selected.`;
+      openCameraButton.disabled = false;
+      openCameraButton.replaceChildren(icon("camera", 18), "Open camera & calibrate");
+    });
   }
 
   const el = h(
@@ -70,6 +138,7 @@ export function setupScreen(orch: Orchestrator): ScreenInstance {
     { class: "screen screen--setup" },
     h("p", { class: "eyebrow", text: calibrating ? "One-time calibration" : "Measurement" }),
     h("h2", { class: "screen-title", text: "Set up your camera" }),
+    coinPicker,
     rigIllustration(desktop),
     h(
       "ol",
@@ -81,12 +150,7 @@ export function setupScreen(orch: Orchestrator): ScreenInstance {
     h(
       "div",
       { class: "action-col" },
-      h(
-        "button",
-        { class: "btn btn--primary", onclick: () => orch.goCamera() },
-        icon("camera", 18),
-        calibrating ? "Open camera & calibrate" : "Open camera",
-      ),
+      openCameraButton,
       h("button", { class: "btn btn--ghost", onclick: () => orch.goWelcome() }, "Back"),
     ),
     h("p", { class: "micro", text: "Your browser will ask for camera permission — the feed stays on this device." }),

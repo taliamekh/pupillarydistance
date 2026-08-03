@@ -2,7 +2,7 @@
  * Orchestrator (spec §3, §7): owns the state machine
  *
  *   welcome → setup → align → countdown → capture → results
- *                    ↘ calibrate (coin/card) ↗
+ *                    ↘ calibrate (supported Canadian/U.S. coin) ↗
  *
  * runs the measurement pipeline over VisionFrames, and exposes a small
  * observable AppState for the UI layer. No DOM knowledge beyond the video
@@ -81,7 +81,7 @@ export interface AppState {
   cameraPhase: CameraPhase;
   chips: AlignChips;
   countdownValue: number | null;
-  captureProgress: { valid: number; target: number } | null;
+  captureProgress: { valid: number; target: number; secondsRemaining: number } | null;
   calibProgress: CalibProgress | null;
   outcome: MeasurementOutcome | null;
   calibration: CalibrationRecord | null;
@@ -421,7 +421,11 @@ export class Orchestrator {
     this.failureCounts = {};
     this.framesCaptured = 0;
     this.captureStartedAt = performance.now();
-    this.state.captureProgress = { valid: 0, target: CONFIG.capture.targetFrames };
+    this.state.captureProgress = {
+      valid: 0,
+      target: CONFIG.capture.targetFrames,
+      secondsRemaining: Math.ceil(CONFIG.capture.maxWindowMs / 1000),
+    };
   }
 
   private collectSample(frame: VisionFrame): void {
@@ -438,12 +442,12 @@ export class Orchestrator {
       else this.failureCounts.fit = (this.failureCounts.fit ?? 0) + 1;
     }
 
+    const elapsed = performance.now() - this.captureStartedAt;
     this.state.captureProgress = {
       valid: this.samples.length,
       target: CONFIG.capture.targetFrames,
+      secondsRemaining: Math.max(0, Math.ceil((CONFIG.capture.maxWindowMs - elapsed) / 1000)),
     };
-
-    const elapsed = performance.now() - this.captureStartedAt;
     if (
       this.samples.length >= CONFIG.capture.targetFrames ||
       elapsed >= CONFIG.capture.maxWindowMs
@@ -545,6 +549,26 @@ export class Orchestrator {
     this.calibSession?.stop();
     this.state.calibProgress = null;
     if (this.state.cameraPhase === "calibrating") this.startCalibration();
+  }
+
+  startAssistedCalibration(): void {
+    this.calibSession?.startAssisted();
+  }
+
+  calibrationTap(point: { x: number; y: number }): void {
+    this.calibSession?.addAssistedPoint(point);
+  }
+
+  confirmAssistedCalibration(): void {
+    this.calibSession?.confirmAssisted();
+  }
+
+  resetAssistedCalibration(): void {
+    this.calibSession?.resetAssistedPoints();
+  }
+
+  assistedCalibrationView() {
+    return this.calibSession?.getAssistedView() ?? null;
   }
 
   // ---------------------------------------------------------------- export

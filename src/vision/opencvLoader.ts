@@ -1,6 +1,6 @@
 /**
  * Lazy OpenCV.js loader (spec §2): OpenCV is only needed during calibration
- * (coin/card detection), so it must not weigh on first paint — ~11 MB of
+ * (coin detection), so it must not weigh on first paint — ~11 MB of
  * wasm/js is injected on demand and cached by the browser thereafter.
  *
  * The build is SELF-HOSTED (public/vendor/opencv.js, official 4.x build from

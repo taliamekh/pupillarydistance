@@ -6,6 +6,7 @@
  * device with a browser; depth-capable native adapters can replace it later
  * behind the same CaptureAdapter interface.
  */
+import { CONFIG } from "../config";
 import { QualityEvaluator, computeEar, toGray } from "../engine/qualityGates";
 import type {
   CaptureAdapter,
@@ -28,6 +29,7 @@ import {
   RIGHT_IRIS_RING,
 } from "../vision/faceLandmarker";
 import { fitIris } from "../vision/irisFit";
+import { OneEuroFilter } from "../vision/oneEuroFilter";
 import { geometricPoseFallback, poseFromTransformMatrix, rollFromEyeLine } from "../vision/pose";
 
 /** Camera errors mapped to actionable user guidance. */
@@ -54,6 +56,37 @@ function makeRoiCanvas(): RoiCanvas {
   return { canvas, ctx };
 }
 
+/** Keeps one eye's marker steady without averaging away real head movement. */
+class IrisStabilizer {
+  private readonly x = new OneEuroFilter({ minCutoff: 1.2, beta: 0.012, derivativeCutoff: 1 });
+  private readonly y = new OneEuroFilter({ minCutoff: 1.2, beta: 0.012, derivativeCutoff: 1 });
+  private readonly major = new OneEuroFilter({ minCutoff: 0.9, beta: 0.01, derivativeCutoff: 1 });
+  private readonly minor = new OneEuroFilter({ minCutoff: 0.9, beta: 0.01, derivativeCutoff: 1 });
+  private lastTimestampMs = -1;
+
+  filter(iris: IrisEllipse, timestampMs: number): IrisEllipse {
+    if (this.lastTimestampMs > 0 && timestampMs - this.lastTimestampMs > 800) this.reset();
+    this.lastTimestampMs = timestampMs;
+    return {
+      ...iris,
+      centerPx: {
+        x: this.x.filter(iris.centerPx.x, timestampMs),
+        y: this.y.filter(iris.centerPx.y, timestampMs),
+      },
+      majorAxisPx: this.major.filter(iris.majorAxisPx, timestampMs),
+      minorAxisPx: this.minor.filter(iris.minorAxisPx, timestampMs),
+    };
+  }
+
+  reset(): void {
+    this.x.reset();
+    this.y.reset();
+    this.major.reset();
+    this.minor.reset();
+    this.lastTimestampMs = -1;
+  }
+}
+
 export class WebRgbAdapter implements CaptureAdapter {
   readonly id = "web-rgb";
 
@@ -72,6 +105,8 @@ export class WebRgbAdapter implements CaptureAdapter {
   private lastVideoTime = -1;
   private roiL = { current: null as RoiCanvas | null };
   private roiR = { current: null as RoiCanvas | null };
+  private irisLeftStabilizer = new IrisStabilizer();
+  private irisRightStabilizer = new IrisStabilizer();
 
   private caps: CaptureCapabilities = {
     widthPx: 0,
@@ -197,6 +232,8 @@ export class WebRgbAdapter implements CaptureAdapter {
     if (this.video) this.video.srcObject = null;
     this.video = null;
     this.lastVideoTime = -1;
+    this.irisLeftStabilizer.reset();
+    this.irisRightStabilizer.reset();
     // The FaceTracker is kept alive — model reload is expensive and the next
     // session reuses it.
   }
@@ -379,8 +416,11 @@ export class WebRgbAdapter implements CaptureAdapter {
     const H = video.videoHeight;
     if (!W || !H) return;
 
-    const det = tracker.detect(video, performance.now());
+    const frameTimestampMs = performance.now();
+    const det = tracker.detect(video, frameTimestampMs);
     if (!det) {
+      this.irisLeftStabilizer.reset();
+      this.irisRightStabilizer.reset();
       this.deps.onStatus?.(false);
       return;
     }
@@ -394,16 +434,35 @@ export class WebRgbAdapter implements CaptureAdapter {
     const roiRight = this.extractEyeRoi(video, px, RIGHT_EYE_ROI, this.roiR);
     const roiLeft = this.extractEyeRoi(video, px, LEFT_EYE_ROI, this.roiL);
 
-    const irisRight = fitIris({
+    const irisRightRaw = fitIris({
       center: px[RIGHT_IRIS_CENTER],
       ring: RIGHT_IRIS_RING.map((i) => px[i]),
       roi: roiRight ?? undefined,
     });
-    const irisLeft = fitIris({
+    const irisLeftRaw = fitIris({
       center: px[LEFT_IRIS_CENTER],
       ring: LEFT_IRIS_RING.map((i) => px[i]),
       roi: roiLeft ?? undefined,
     });
+
+    const earRight = computeEar(RIGHT_EYE_EAR.map((i) => px[i]));
+    const earLeft = computeEar(LEFT_EYE_EAR.map((i) => px[i]));
+
+    // Never let a closed lid or weak edge pull the remembered lock away from
+    // the real iris. The next valid eye frame starts a clean lock.
+    const stable = (
+      iris: IrisEllipse | null,
+      ear: number,
+      stabilizer: IrisStabilizer,
+    ): IrisEllipse | null => {
+      if (!iris || ear < CONFIG.gates.minEar || iris.fitResidual > CONFIG.gates.maxFitResidual) {
+        stabilizer.reset();
+        return iris;
+      }
+      return stabilizer.filter(iris, frameTimestampMs);
+    };
+    const irisRight = stable(irisRightRaw, earRight, this.irisRightStabilizer);
+    const irisLeft = stable(irisLeftRaw, earLeft, this.irisLeftStabilizer);
 
     // Pose: transformation matrix primary, geometric fallback, and the
     // unambiguous eye-line roll as a cross-check (spec §5.1).
@@ -412,9 +471,6 @@ export class WebRgbAdapter implements CaptureAdapter {
       const eyeRoll = rollFromEyeLine(irisLeft.centerPx, irisRight.centerPx);
       if (Math.abs(eyeRoll - pose.rollDeg) > 4) pose = { ...pose, rollDeg: eyeRoll };
     }
-
-    const earRight = computeEar(RIGHT_EYE_EAR.map((i) => px[i]));
-    const earLeft = computeEar(LEFT_EYE_EAR.map((i) => px[i]));
 
     const quality = this.deps.evaluator.evaluate({
       earLeft,
@@ -434,7 +490,7 @@ export class WebRgbAdapter implements CaptureAdapter {
     if (!irisLeft || !irisRight) return;
 
     const frame: VisionFrame = {
-      timestampMs: performance.now(),
+      timestampMs: frameTimestampMs,
       imageWidthPx: W,
       imageHeightPx: H,
       landmarks,

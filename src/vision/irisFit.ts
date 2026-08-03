@@ -9,15 +9,13 @@
  *
  * So we do it properly, in two tiers:
  *
- *  1. REFINED (preferred): cast radial rays from the landmark centre through a
- *     native-resolution eye crop and locate the iris→sclera (limbus) edge as
- *     the max positive radial gradient with parabolic subpixel interpolation.
- *     Rays are restricted to horizontal-ish sectors so eyelids never pollute
- *     the fit — this constrains exactly the axis we need (the major axis is
- *     the tilt-invariant iris diameter). A full 5-parameter conic is then
- *     least-squares fit to the ≥16 edge points. This also sidesteps the
- *     dark-iris problem: the limbus (iris/sclera) is the highest-contrast eye
- *     boundary regardless of iris colour, unlike the pupil/iris edge.
+ *  1. REFINED (preferred): scan horizontal rows through a native-resolution
+ *     eye crop and locate the left/right iris→sclera (limbus) edges as positive
+ *     gradients with subpixel interpolation. Paired side-edge chords recover
+ *     the full horizontal diameter with a quadratic fit. The top and bottom
+ *     of the iris may be hidden by normal eyelids; a complete circle is never
+ *     required. This also sidesteps the dark-iris problem because the limbus
+ *     is high contrast regardless of iris colour.
  *
  *  2. FALLBACK: conjugate-diameter estimate straight from the 4 ring
  *     landmarks (major = the longer of the two measured diameters), flagged
@@ -31,11 +29,14 @@
  */
 import type { Gray, GrayRoi, IrisEllipse, Pt } from "../engine/types";
 
-export const FIT_VERSION = 1;
+// Version 2 replaces the fragile full-ellipse iris refinement with an
+// opposed-side arc measurement. Stored v1 calibrations are deliberately
+// invalidated because calibration and measurement must use the same fitter.
+export const FIT_VERSION = 2;
 
 // Tunables (validated against synthetic fixtures in irisFit.test.ts).
-const RAY_HALF_SECTOR_DEG = 52; // rays within ±52° of horizontal, both sides
-const RAYS_PER_SECTOR = 15;
+const RAY_HALF_SECTOR_DEG = 48; // side arcs only; eyelids may cover the rest
+const RAYS_PER_SECTOR = 17;
 const MIN_EDGE_POINTS = 16;
 const R_SEARCH_MIN = 0.62; // × r0
 const R_SEARCH_MAX = 1.5; // × r0
@@ -204,6 +205,14 @@ export interface RadialEdgeOpts {
   /** Accept edges only within this band (× r0). */
   rAccept: [number, number];
   minPoints: number;
+  /** Per-ray floors; a metal coin rim can be lower-contrast than an iris. */
+  minRayContrast?: number;
+  minGradient?: number;
+  minGradientFrac?: number;
+  /** Experimental only. Do not enable for partial coins: short arcs warp a free ellipse. */
+  robustFit?: boolean;
+  /** Minimum angular span represented by accepted edge arcs. */
+  minAngularCoverageDeg?: number;
 }
 
 export const IRIS_EDGE_OPTS: RadialEdgeOpts = {
@@ -225,7 +234,12 @@ export const COIN_EDGE_OPTS: RadialEdgeOpts = {
   signedDarkToLight: false,
   rSearch: [0.72, 1.32],
   rAccept: [0.8, 1.24],
-  minPoints: 30,
+  // This generic full-rim fitter is retained for controlled validation only.
+  // Live coin calibration uses opposedEdgeDiameter.ts instead.
+  minPoints: 22,
+  minRayContrast: 8,
+  minGradient: 3.5,
+  minGradientFrac: 0.07,
 };
 
 export interface RadialEdgeFit {
@@ -289,10 +303,13 @@ export function fitRadialEdgeEllipse(
     // min/max IS the relevant dynamic range (a global patch statistic would
     // be dominated by skin/background). Flat rays carry no edge information.
     const rayContrast = rayMax - rayMin;
-    if (rayContrast < 12) continue;
+    if (rayContrast < (opts.minRayContrast ?? 12)) continue;
     // Light smoothing ([1 2 3 2 1]/9) tames sensor noise and specular glints.
     let bestI = -1;
-    let bestD = Math.max(6, rayContrast * MIN_EDGE_CONTRAST_FRAC);
+    let bestD = Math.max(
+      opts.minGradient ?? 6,
+      rayContrast * (opts.minGradientFrac ?? MIN_EDGE_CONTRAST_FRAC),
+    );
     const sm = (i: number) => {
       const i0 = Math.max(0, i - 2);
       const i1 = Math.max(0, i - 1);
@@ -326,7 +343,148 @@ export function fitRadialEdgeEllipse(
 
   if (edges.length < opts.minPoints) return dbg("edges", edges.length), null;
 
-  return conicFromEdges(edges, cx, cy, r0);
+  return opts.robustFit
+    ? robustConicFromEdges(edges, cx, cy, r0, opts.minPoints, opts.minAngularCoverageDeg ?? 135)
+    : conicFromEdges(edges, cx, cy, r0);
+}
+
+function medianValue(values: number[]): number {
+  const sorted = [...values].sort((a, b) => a - b);
+  const m = sorted.length >> 1;
+  return sorted.length % 2 ? sorted[m] : (sorted[m - 1] + sorted[m]) / 2;
+}
+
+/** Find one dark-to-light limbus edge along a horizontal scanline. */
+function horizontalIrisEdge(
+  g: Gray,
+  cx: number,
+  y: number,
+  direction: -1 | 1,
+  r0: number,
+): number | null {
+  const step = Math.max(0.3, r0 / 50);
+  const rMin = R_SEARCH_MIN * r0;
+  const rMax = R_SEARCH_MAX * r0;
+  const n = Math.floor((rMax - rMin) / step);
+  if (n < 8) return null;
+
+  const profile = new Float32Array(n);
+  let min = Infinity;
+  let max = -Infinity;
+  for (let i = 0; i < n; i++) {
+    const r = rMin + i * step;
+    const value = bilinear(g, cx + direction * r, y);
+    profile[i] = value;
+    if (value < min) min = value;
+    if (value > max) max = value;
+  }
+  const contrast = max - min;
+  if (contrast < 12) return null;
+
+  const smooth = (i: number) => {
+    const i0 = Math.max(0, i - 2);
+    const i1 = Math.max(0, i - 1);
+    const i3 = Math.min(n - 1, i + 1);
+    const i4 = Math.min(n - 1, i + 2);
+    return (profile[i0] + 2 * profile[i1] + 3 * profile[i] + 2 * profile[i3] + profile[i4]) / 9;
+  };
+  const gradient = (i: number) => smooth(i + 1) - smooth(i - 1);
+
+  let bestI = -1;
+  let bestGradient = Math.max(6, contrast * MIN_EDGE_CONTRAST_FRAC);
+  for (let i = 2; i < n - 2; i++) {
+    const value = gradient(i);
+    if (value > bestGradient) {
+      bestGradient = value;
+      bestI = i;
+    }
+  }
+  if (bestI < 3 || bestI > n - 4) return null;
+
+  const gm = gradient(bestI - 1);
+  const g0 = gradient(bestI);
+  const gp = gradient(bestI + 1);
+  const denom = gm - 2 * g0 + gp;
+  const delta = Math.abs(denom) > 1e-9
+    ? Math.max(-1, Math.min(1, (0.5 * (gm - gp)) / denom))
+    : 0;
+  const radius = rMin + (bestI + delta) * step;
+  if (radius < EDGE_ACCEPT_MIN * r0 || radius > EDGE_ACCEPT_MAX * r0) return null;
+  return cx + direction * radius;
+}
+
+/**
+ * Measure the visible left/right iris arcs. It does not need the top or bottom
+ * of the iris: paired scanline chords determine the full horizontal diameter.
+ */
+function refineVisibleIrisSides(
+  g: Gray,
+  cx: number,
+  cy: number,
+  r0: number,
+  seed: IrisEllipse,
+): IrisEllipse | null {
+  const rows = 15;
+  const halfSpan = 0.38 * r0;
+  const chords: { y: number; diameter: number; midX: number }[] = [];
+  for (let i = 0; i < rows; i++) {
+    const yOffset = -halfSpan + (2 * halfSpan * i) / (rows - 1);
+    const y = cy + yOffset;
+    const left = horizontalIrisEdge(g, cx, y, -1, r0);
+    const right = horizontalIrisEdge(g, cx, y, 1, r0);
+    if (left === null || right === null) continue;
+    const diameter = right - left;
+    if (diameter < 1.35 * r0 || diameter > 2.5 * r0) continue;
+    chords.push({ y: yOffset, diameter, midX: (left + right) / 2 });
+  }
+  if (chords.length < 6) return dbg("visible side chords", chords.length), null;
+
+  const matrix = [
+    [0, 0, 0],
+    [0, 0, 0],
+    [0, 0, 0],
+  ];
+  const rhs = [0, 0, 0];
+  for (const chord of chords) {
+    const row = [chord.y * chord.y, chord.y, 1];
+    const q = chord.diameter * chord.diameter;
+    for (let i = 0; i < 3; i++) {
+      rhs[i] += row[i] * q;
+      for (let j = 0; j < 3; j++) matrix[i][j] += row[i] * row[j];
+    }
+  }
+  const coefficients = solveLinear(matrix, rhs);
+  if (!coefficients) return dbg("side quadratic singular"), null;
+  const [a, b, c] = coefficients;
+  if (!(a < -1e-5)) return dbg("side quadratic curvature", a), null;
+  const yShift = -b / (2 * a);
+  if (Math.abs(yShift) > 0.35 * r0) return dbg("side y shift", yShift, r0), null;
+  const diameterSq = a * yShift * yShift + b * yShift + c;
+  if (!(diameterSq > 0)) return null;
+  const majorAxisPx = Math.sqrt(diameterSq);
+  if (majorAxisPx < 1.4 * r0 || majorAxisPx > 2.5 * r0) return null;
+
+  let residual = 0;
+  for (const chord of chords) {
+    const predictedSq = a * chord.y * chord.y + b * chord.y + c;
+    if (predictedSq > 0) {
+      residual += Math.abs(Math.sqrt(predictedSq) - chord.diameter) / majorAxisPx;
+    }
+  }
+  residual /= chords.length;
+
+  const seedRatio = seed.minorAxisPx / seed.majorAxisPx;
+  return {
+    centerPx: {
+      x: medianValue(chords.map((chord) => chord.midX)),
+      y: cy + yShift,
+    },
+    majorAxisPx,
+    minorAxisPx: majorAxisPx * Math.max(0.65, Math.min(1, seedRatio)),
+    angleDeg: 0,
+    fitResidual: residual,
+    refined: true,
+  };
 }
 
 function refineFromImage(centerFrame: Pt, seed: IrisEllipse, roi: GrayRoi): IrisEllipse | null {
@@ -337,21 +495,18 @@ function refineFromImage(centerFrame: Pt, seed: IrisEllipse, roi: GrayRoi): Iris
   const cx = centerFrame.x - roi.originX;
   const cy = centerFrame.y - roi.originY;
 
-  const fit = fitRadialEdgeEllipse(g, cx, cy, r0, IRIS_EDGE_OPTS);
+  const fit = refineVisibleIrisSides(g, cx, cy, r0, seed);
   if (!fit) return null;
 
   // Sanity vs the landmark seed — refinement must agree with the topology.
-  const centerShift = Math.hypot(fit.centerLocal.x - cx, fit.centerLocal.y - cy);
+  const centerShift = Math.hypot(fit.centerPx.x - cx, fit.centerPx.y - cy);
   if (centerShift > 0.3 * r0) return dbg("centerShift", centerShift, r0), null;
   if (fit.majorAxisPx / 2 < 0.7 * r0 || fit.majorAxisPx / 2 > 1.4 * r0)
     return dbg("axis band", fit.majorAxisPx / 2, r0), null;
-  if (fit.minorAxisPx / fit.majorAxisPx < 0.6)
-    return dbg("aspect", fit.minorAxisPx / fit.majorAxisPx), null;
-
   return {
     centerPx: {
-      x: roi.originX + fit.centerLocal.x,
-      y: roi.originY + fit.centerLocal.y,
+      x: roi.originX + fit.centerPx.x,
+      y: roi.originY + fit.centerPx.y,
     },
     majorAxisPx: fit.majorAxisPx,
     minorAxisPx: fit.minorAxisPx,
@@ -410,4 +565,113 @@ function conicFromEdges(edges: Pt[], cx: number, cy: number, r0: number): Radial
     fitResidual,
     points: edges.length,
   };
+}
+
+function ellipsePointError(point: Pt, fit: RadialEdgeFit): number {
+  const a = fit.majorAxisPx / 2;
+  const b = fit.minorAxisPx / 2;
+  if (!(a > 0 && b > 0)) return Infinity;
+  const angle = (-fit.angleDeg * Math.PI) / 180;
+  const ca = Math.cos(angle);
+  const sa = Math.sin(angle);
+  const dx = point.x - fit.centerLocal.x;
+  const dy = point.y - fit.centerLocal.y;
+  const u = dx * ca - dy * sa;
+  const v = dx * sa + dy * ca;
+  return Math.abs(Math.hypot(u / a, v / b) - 1) * Math.min(a, b);
+}
+
+function angularCoverageDeg(points: Pt[], center: Pt): number {
+  if (points.length < 2) return 0;
+  const angles = points
+    .map((p) => {
+      const deg = (Math.atan2(p.y - center.y, p.x - center.x) * 180) / Math.PI;
+      return deg < 0 ? deg + 360 : deg;
+    })
+    .sort((a, b) => a - b);
+  let largestGap = 0;
+  for (let i = 0; i < angles.length; i++) {
+    const next = i + 1 < angles.length ? angles[i + 1] : angles[0] + 360;
+    largestGap = Math.max(largestGap, next - angles[i]);
+  }
+  return 360 - largestGap;
+}
+
+/**
+ * Rejected RANSAC-style ellipse prototype, retained only as research code.
+ * Five clean arc points propose an ellipse; all radial points then vote. This
+ * rejects outliers but is still underconstrained by short arcs. Live coin
+ * calibration MUST use opposedEdgeDiameter.ts instead.
+ */
+function robustConicFromEdges(
+  edges: Pt[],
+  cx: number,
+  cy: number,
+  r0: number,
+  minPoints: number,
+  minCoverageDeg: number,
+): RadialEdgeFit | null {
+  if (edges.length < minPoints) return null;
+  const thresholdPx = Math.max(1.6, r0 * 0.035);
+  let bestInliers: Pt[] = [];
+  let bestMeanError = Infinity;
+
+  const plausible = (fit: RadialEdgeFit): boolean => {
+    const a = fit.majorAxisPx / 2;
+    const b = fit.minorAxisPx / 2;
+    const centerShift = Math.hypot(fit.centerLocal.x - cx, fit.centerLocal.y - cy);
+    return (
+      a >= r0 * 0.72 &&
+      a <= r0 * 1.32 &&
+      b >= r0 * 0.62 &&
+      b <= a &&
+      b / a >= 0.7 &&
+      centerShift <= r0 * 0.32
+    );
+  };
+
+  const consider = (candidate: RadialEdgeFit | null) => {
+    if (!candidate || !plausible(candidate)) return;
+    const inliers = edges.filter((point) => ellipsePointError(point, candidate) <= thresholdPx);
+    if (inliers.length < minPoints) return;
+    if (angularCoverageDeg(inliers, candidate.centerLocal) < minCoverageDeg) return;
+    const meanError =
+      inliers.reduce((sum, point) => sum + ellipsePointError(point, candidate), 0) / inliers.length;
+    if (inliers.length > bestInliers.length || (inliers.length === bestInliers.length && meanError < bestMeanError)) {
+      bestInliers = inliers;
+      bestMeanError = meanError;
+    }
+  };
+
+  // The ordinary fit is a useful first proposal when occlusion is mild.
+  consider(conicFromEdges(edges, cx, cy, r0));
+
+  // Fixed seed keeps tests and measurements reproducible.
+  let randomState = (0x9e3779b9 ^ edges.length) >>> 0;
+  const nextIndex = () => {
+    randomState = (Math.imul(randomState, 1664525) + 1013904223) >>> 0;
+    return randomState % edges.length;
+  };
+  for (let trial = 0; trial < 180; trial++) {
+    const indices = new Set<number>();
+    while (indices.size < 5) indices.add(nextIndex());
+    const sample = [...indices].map((index) => edges[index]);
+    // A tiny local arc cannot constrain an ellipse even if it has five points.
+    if (angularCoverageDeg(sample, { x: cx, y: cy }) < 110) continue;
+    consider(conicFromEdges(sample, cx, cy, r0));
+  }
+
+  if (bestInliers.length < minPoints) return dbg("robust coin inliers", bestInliers.length), null;
+  let fit = conicFromEdges(bestInliers, cx, cy, r0);
+  if (!fit || !plausible(fit)) return null;
+  // One refinement pass after re-fitting all inliers.
+  const refinedInliers = edges.filter((point) => ellipsePointError(point, fit!) <= thresholdPx);
+  if (
+    refinedInliers.length < minPoints ||
+    angularCoverageDeg(refinedInliers, fit.centerLocal) < minCoverageDeg
+  ) {
+    return null;
+  }
+  fit = conicFromEdges(refinedInliers, cx, cy, r0);
+  return fit && plausible(fit) ? fit : null;
 }

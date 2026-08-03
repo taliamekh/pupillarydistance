@@ -1,4 +1,10 @@
-# Validation plan
+# Legacy validation plan
+
+> **Status:** the procedures below describe the currently implemented legacy
+> application and remain useful historical checks, but that calibration is not
+> a release baseline. The v2 rebuild starts with the oracle feasibility study
+> and uses [`docs/REBUILD_TESTING.md`](docs/REBUILD_TESTING.md). ML confidence
+> alone is never evidence of millimetre accuracy.
 
 How to verify — and tune — the accuracy claims (spec §12). Work through these
 in order; each isolates one part of the error budget.

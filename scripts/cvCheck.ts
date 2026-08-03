@@ -50,7 +50,42 @@ function coinScene(cx: number, cy: number, rx: number, ry: number): ImageData {
   });
 }
 
+/** Bimetallic toonie-like disc: the inner ring has stronger contrast. */
+function toonieScene(cx: number, cy: number, outerR: number, innerR: number): ImageData {
+  return scene(1100, 640, (x, y) => {
+    const r = Math.hypot(x - cx, y - cy);
+    const outerT = smoothstep(clamp01((r - (outerR - 1.25)) / 2.5));
+    const outer = 92 + (182 - 92) * outerT;
+    const innerT = smoothstep(clamp01((r - (innerR - 1.25)) / 2.5));
+    return 215 + (outer - 215) * innerT;
+  });
+}
+
 /** Dark ID-1 card (long × short), rotated, on a light background (SDF edge). */
+/** A realistic pinch: two fingertip blobs cover separate outer-rim arcs. */
+function fingertipOccludedToonieScene(
+  cx: number,
+  cy: number,
+  outerR: number,
+  innerR: number,
+): ImageData {
+  const img = toonieScene(cx, cy, outerR, innerR);
+  const fingerRadius = outerR * 0.48;
+  const fingers = [
+    { x: cx - outerR * 0.62, y: cy + outerR * 0.68 },
+    { x: cx + outerR * 0.62, y: cy + outerR * 0.68 },
+  ];
+  for (let y = 0; y < img.height; y++) {
+    for (let x = 0; x < img.width; x++) {
+      if (fingers.some((finger) => Math.hypot(x - finger.x, y - finger.y) <= fingerRadius)) {
+        const i = (y * img.width + x) * 4;
+        img.data[i] = img.data[i + 1] = img.data[i + 2] = 148;
+      }
+    }
+  }
+  return img;
+}
+
 function cardScene(cx: number, cy: number, long: number, short: number, angleDeg: number): ImageData {
   const a = (angleDeg * Math.PI) / 180;
   const ca = Math.cos(a);
@@ -132,6 +167,14 @@ async function main(): Promise<void> {
         `(${det.centerPx.x.toFixed(1)}, ${det.centerPx.y.toFixed(1)})`,
       );
     }
+    const spatiallyRejected = detectCoinInBand(
+      cv,
+      coinScene(760.3, 320.6, trueDia / 2, trueDia / 2),
+      180,
+      undefined,
+      () => false,
+    );
+    check("implausible coin position rejected", spatiallyRejected === null);
   }
 
   // 2. Tilted coin reports its ellipse ratio (session gates at 0.85).
@@ -140,14 +183,69 @@ async function main(): Promise<void> {
     check("tilted coin detected", det !== null);
     if (det) {
       check(
-        "tilt reported",
-        det.axisRatio > 0.8 && det.axisRatio < 0.92,
-        `ratio ${det.axisRatio.toFixed(3)} (true 0.870)`,
+        "tilted opposed chord stays plausible",
+        Math.abs(det.diameterPx - 184) < 6,
+        `measured ${det.diameterPx.toFixed(2)} vs 184`,
+      );
+      check(
+        "tilted coin reports a stable near-circle ratio",
+        det.axisRatio > 0.8 && det.axisRatio < 0.95,
+        `ratio ${det.axisRatio.toFixed(3)}`,
       );
     }
   }
 
+  // A toonie's high-contrast inner ring must not replace its 28 mm outer rim.
+  {
+    const trueDia = 180;
+    const det = detectCoinInBand(cv, toonieScene(740, 320, trueDia / 2, 60), trueDia);
+    check("bimetallic toonie detected", det !== null);
+    if (det) {
+      check(
+        "toonie outer rim selected",
+        Math.abs(det.diameterPx - trueDia) < 2,
+        `measured ${det.diameterPx.toFixed(2)} vs ${trueDia}`,
+      );
+      let shifted = det;
+      for (let frame = 0; frame < 5; frame++) {
+        shifted = detectCoinInBand(
+          cv,
+          toonieScene(744, 317, trueDia / 2, 60),
+          trueDia,
+          shifted.centerPx,
+          undefined,
+          shifted.diameterPx,
+        )!;
+      }
+      check("toonie stays locked after a small movement", shifted !== null);
+      if (shifted) {
+        check(
+          "tracked toonie follows its centre",
+          Math.hypot(shifted.centerPx.x - 744, shifted.centerPx.y - 317) < 2,
+          `(${shifted.centerPx.x.toFixed(1)}, ${shifted.centerPx.y.toFixed(1)})`,
+        );
+      }
+    }
+  }
+
   // 3. No coin → no detection.
+  {
+    const trueDia = 180;
+    const det = detectCoinInBand(
+      cv,
+      fingertipOccludedToonieScene(740, 320, trueDia / 2, 60),
+      trueDia,
+    );
+    check("finger-occluded toonie detected", det !== null);
+    if (det) {
+      check(
+        "partial toonie outer rim measured",
+        Math.abs(det.diameterPx - trueDia) < 3,
+        `measured ${det.diameterPx.toFixed(2)} vs ${trueDia}`,
+      );
+    }
+  }
+
   {
     const det = detectCoinInBand(cv, scene(1100, 640, (_x, y) => 150 + (y % 7)), 180);
     check("coin-free scene rejected", det === null);

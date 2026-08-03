@@ -1,5 +1,9 @@
 # PD Measure
 
+> **Experimental rebuild phase:** the current calibration does not yet produce
+> trustworthy measurements. Accuracy figures below are design targets, not
+> validated performance. Follow [`docs/CURRENT_PLAN.md`](docs/CURRENT_PLAN.md).
+
 Measure your **pupillary distance (PD)** from a phone front camera or desktop
 webcam — **entirely in the browser**. No image or video ever leaves the device;
 there is no server. In good conditions, after a one-time coin calibration, the
@@ -13,9 +17,29 @@ enough that you don't have to pay again — nothing more.
 > Not a medical device. For prism corrections or strong progressive
 > prescriptions, have an optician confirm your PD.
 
+## Current development direction
+
+The currently implemented OpenCV/handwritten calibration has not produced
+trustworthy real-world calibrations. It is failed legacy behavior, not a
+production baseline or fallback.
+
+The proposed next path is an isolated **v2 rebuild** of coin perception, iris
+perception, calibration workflow, progress/guidance, diagnostics, and
+validation. Separate small models will handle fingertip-covered coins and
+eyelid-covered irises; new original-resolution verification and several short
+captures will provide measurement evidence. Production models will run in the
+browser and camera frames will not be sent to a cloud inference API.
+
+Before model training, a manual-label oracle study will test whether the coin
+placement and RGB footage can physically support the target accuracy. See
+[`docs/CURRENT_PLAN.md`](docs/CURRENT_PLAN.md),
+[`docs/REBUILD_PLAN.md`](docs/REBUILD_PLAN.md), and
+[`docs/REBUILD_TESTING.md`](docs/REBUILD_TESTING.md). The `ml/` directory is a
+planning scaffold only; no trained model is present yet.
+
 ---
 
-## How it works (accuracy design)
+## How the legacy implementation was designed
 
 1. **MediaPipe FaceLandmarker** (478-point mesh with iris landmarks) runs on
    every video frame, on-device (WASM/GPU).
@@ -44,10 +68,16 @@ Requires Node ≥ 20.
 ```bash
 npm install
 npm run dev          # http://localhost:5173  (localhost counts as secure — camera works)
-npm test             # 66 unit tests (engine math fixtures from the spec)
+npm test             # unit tests (engine math and vision fixtures from the spec)
+npm run verify       # unit tests + OpenCV integration + typecheck + build
 npm run build        # typecheck + production build to dist/
 npm run preview      # serve the production build locally
 ```
+
+See [docs/TESTING.md](docs/TESTING.md) for the phone/webcam test runbook and
+repeatability recording sheet. Coin-detector experiments and rejected methods
+are tracked in [docs/CALIBRATION_DECISIONS.md](docs/CALIBRATION_DECISIONS.md).
+Repo operating guidance is in [AGENTS.md](AGENTS.md).
 
 ### Testing on a phone
 
@@ -86,43 +116,39 @@ no configuration beyond HTTPS is needed.
   Flat-on-desk adds pitch; hand-held adds motion blur. Don't hold it.
 - Sit **35–45 cm** away, face a window or lamp, **remove glasses** (contacts
   are fine).
-- **Calibrate once**: hold the coin **flat against the bony edge right beside
+- **Calibrate once**: first select one of the listed Canadian or U.S. coins,
+  then hold it **flat against the bony edge right beside
   your eye** — same distance from the camera as your eyes (not on the
-  forehead; a 15 mm depth offset ≈ 4% scale error). A bank card against the
-  brow also works and is the most precise reference.
+  forehead; a 15 mm depth offset ≈ 4% scale error). Other countries' coins
+  and cards are not supported.
 - The app auto-captures when everything is green, and refuses to report when
   it can't trust the capture — fix what the guidance says and retry.
 
-## Architecture (the seams that matter)
+## Proposed v2 architecture
 
+V2 is isolated under `src/v2/` and scales through capability-based providers:
+
+```text
+Camera/sensor provider -> Face, eye, and coin inference providers
+                       -> Metric-evidence provider
+                       -> Device-independent PD geometry and uncertainty
+                       -> Explicit workflow, guidance, diagnostics, and result
 ```
-UI  →  Orchestrator (state machine)
-        ├── CaptureAdapter        web-rgb (v1) · ios-appclip-depth (stub) · android-native (stub)
-        ├── ScaleProvider         iris (calibrated/population) · coin/card (calibration) · depth (stub)
-        ├── Core engine           pdCore · corrections · qualityGates · aggregation   (pure, unit-tested)
-        └── Capability detection + DeviceProfile registry (per-brand rows, universal fallback)
-```
 
-The core engine only ever sees `VisionFrame`s — it does not know or care where
-pixels came from. Adding a higher-accuracy device path later means implementing
-an existing interface, **not** restructuring:
+Browser WebAssembly, browser WebGPU, prerecorded replay, future iOS ARKit,
+exploratory Android ARCore, and future calibrated hardware must satisfy the
+same versioned evidence contracts. Core geometry cannot branch on device names
+or browser user-agent strings. Faster hardware does not automatically receive a
+better accuracy class.
 
-| Future path | What to build | What it buys |
-|---|---|---|
-| iOS App Clip (TrueDepth/ARKit) | `IosAppClipDepthAdapter` fills `VisionFrame.depthMeta` with metric eye positions | ~0.5 mm, no calibration step |
-| Android native (ARCore) | `AndroidNativeAdapter`, same pattern | same |
-| Known device models | a `DeviceProfile` row (focal length px, distortion, accuracy class) | better distance estimate + undistortion |
-| Pupillometer parity | Purkinje/glint hook in `corrections.ts` (angle kappa) | removes the ~0.5 mm optical-vs-visual-axis systematic |
-
-Key files: [src/engine/types.ts](src/engine/types.ts) (all interfaces),
-[src/config.ts](src/config.ts) (every tunable constant),
-[VALIDATION.md](VALIDATION.md) (how to verify accuracy claims),
-[docs/SPEC.md](docs/SPEC.md) (the original build spec).
+The old `CaptureAdapter`/`ScaleProvider` implementation remains legacy code
+until characterized or replaced. See [the detailed rebuild plan](docs/REBUILD_PLAN.md)
+and [release contract](docs/REBUILD_TESTING.md).
 
 ## Privacy
 
-- All processing happens in your browser (MediaPipe WASM + canvas).
-- The page's CSP only allows the MediaPipe/OpenCV CDNs — there is nowhere to
-  send an image even by accident.
+- Production inference is designed to remain on the user's device.
+- The current legacy page uses MediaPipe and self-hosted OpenCV; v2 models and
+  runtime assets will be pinned and self-hosted for release.
 - Persisted data: your iris size in mm, a few quality numbers, and settings
   (`localStorage`). Never pixels. "Clear calibration" in Settings deletes it.

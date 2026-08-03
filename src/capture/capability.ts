@@ -5,7 +5,7 @@
  * best measurement method:
  *   1. depth adapter available            → depth scale (no assumptions)
  *   2. stored personal iris_mm            → iris scale, object-free
- *   3. no calibration                     → prompt coin/card calibration once
+ *   3. no calibration                     → prompt supported coin calibration once
  *   4. unknown device, nothing stored     → iris scale with population mean,
  *                                           lower confidence (universal fallback)
  */
@@ -82,7 +82,7 @@ export async function planMethod(opts: {
   }
 
   reasons.push(
-    "No stored calibration → a one-time coin/card calibration unlocks sub-millimetre scale. " +
+    "No stored calibration → a one-time supported Canadian/U.S. coin calibration unlocks sub-millimetre scale. " +
       "Measuring without it uses the population-average iris (±2.5 mm class).",
   );
   return {
