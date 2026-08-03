@@ -148,3 +148,14 @@ repository.
 Use the existing Vite + TypeScript + vanilla DOM structure. Prefer small,
 focused changes and tests beside the module they cover. Keep user-facing copy
 clear, privacy-forward, and explicit that results are distance PD in mm.
+
+## Git naming and reporting
+
+- Every commit message must clearly describe the work. Never use placeholder,
+  random, or meaningless commit messages.
+- Git automatically assigns every commit a hexadecimal identifier. That
+  identifier is technical metadata, not the commit's human-readable name, and
+  it cannot be replaced with custom words.
+- When reporting a commit to the user, lead with its descriptive message. Only
+  include the automatic identifier afterward when it is useful for finding the
+  exact commit; never present the identifier as though it were the name.
