@@ -1,17 +1,9 @@
 import { detectBrowserCapabilities } from "../capture/browserCapabilities";
 import { V2WorkflowMachine } from "../workflow/stateMachine";
+import { mountOracleAnnotator } from "../oracle/ui/mountOracleAnnotator";
+import { mountOracleCapture } from "../oracle/ui/mountOracleCapture";
+import { element } from "./dom";
 import "./v2.css";
-
-function element<K extends keyof HTMLElementTagNameMap>(
-  tag: K,
-  className?: string,
-  text?: string,
-): HTMLElementTagNameMap[K] {
-  const node = document.createElement(tag);
-  if (className) node.className = className;
-  if (text) node.textContent = text;
-  return node;
-}
 
 function capabilityRow(label: string, detected: boolean, detail: string): HTMLLIElement {
   const item = element("li", "v2-capability");
@@ -20,7 +12,10 @@ function capabilityRow(label: string, detected: boolean, detail: string): HTMLLI
   return item;
 }
 
-export function mountV2Shell(root: HTMLElement): void {
+export function mountV2Shell(root: HTMLElement): () => void {
+  if (window.location.hash === "#oracle-capture") return mountOracleCapture(root);
+  if (window.location.hash === "#oracle-annotate") return mountOracleAnnotator(root);
+
   const machine = new V2WorkflowMachine();
   machine.transition("start-capability-check", "checking-device-capabilities");
 
@@ -90,6 +85,24 @@ export function mountV2Shell(root: HTMLElement): void {
   }
   explanation.append(steps);
 
+  const tools = element("section", "v2-panel");
+  tools.append(
+    element("p", "v2-eyebrow", "Phase 1 tools"),
+    element("h2", undefined, "Prepare private oracle evidence"),
+    element(
+      "p",
+      undefined,
+      "These tools keep recordings local. The recording tool does not detect or measure your face; the marking tool lets a human identify the true geometry for the feasibility calculation.",
+    ),
+  );
+  const toolActions = element("div", "v2-actions");
+  const captureLink = element("a", "v2-button v2-button--primary", "Open private recording tool");
+  captureLink.href = "#oracle-capture";
+  const annotateLink = element("a", "v2-button", "Open manual marking tool");
+  annotateLink.href = "#oracle-annotate";
+  toolActions.append(captureLink, annotateLink);
+  tools.append(toolActions);
+
   const capabilities = element("section", "v2-panel");
   capabilities.append(
     element("h2", undefined, "This device's detected building blocks"),
@@ -118,7 +131,8 @@ export function mountV2Shell(root: HTMLElement): void {
     ),
   );
 
-  shell.append(header, hero, explanation, capabilities, privacy);
+  shell.append(header, hero, explanation, tools, capabilities, privacy);
   root.replaceChildren(shell);
   document.title = "PD Measure v2 - rebuild and validation";
+  return () => undefined;
 }

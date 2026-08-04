@@ -31,12 +31,12 @@ eyelid-covered irises; new original-resolution verification and several short
 captures will provide measurement evidence. Production models will run in the
 browser and camera frames will not be sent to a cloud inference API.
 
-**Phase 0 is complete:** the normal website now loads only an isolated v2
-safety shell. It cannot import the failed detectors or show a legacy PD result.
-The foundation defines shared contracts for browser cameras, replay data,
-future phone adapters, local inference, coordinate transforms, workflow states,
-and evidence provenance. See
-[`docs/PHASE_0_REPORT.md`](docs/PHASE_0_REPORT.md).
+**Phase 0 is complete, and Phase 1 tooling is ready:** the normal website loads
+only the isolated v2 path. It now provides private local recording and manual
+annotation tools, plus an offline oracle evaluator. The tools do not yet
+produce an automatic PD result. Real evidence is still required before model
+training. See [`docs/PHASE_1_CAPTURE_GUIDE.md`](docs/PHASE_1_CAPTURE_GUIDE.md)
+and [`docs/PHASE_1_TOOLING_REPORT.md`](docs/PHASE_1_TOOLING_REPORT.md).
 
 Before model training, a manual-label oracle study will test whether the coin
 placement and RGB footage can physically support the target accuracy. See
@@ -78,11 +78,18 @@ npm install
 npm run dev          # http://localhost:5173 (shows v2 status; does not start the camera)
 npm run test:v2      # focused tests for the new v2 foundation
 npm run v2:verify    # v2 tests + typecheck + production build
+npm run v2:oracle:fixture # make local synthetic practice evidence
+npm run v2:oracle -- --input "C:\private\session" # evaluate manual labels
 npm test             # all unit tests, including frozen legacy regression evidence
 npm run verify       # unit tests + OpenCV integration + typecheck + build
 npm run build        # typecheck + production build to dist/
 npm run preview      # serve the production build locally
 ```
+
+With the development server running, open the local recording tool at
+<http://localhost:5173/#oracle-capture> and the marking tool at
+<http://localhost:5173/#oracle-annotate>. These pages keep video local and do
+not upload it.
 
 See [docs/TESTING.md](docs/TESTING.md) for the phone/webcam test runbook and
 repeatability recording sheet. Coin-detector experiments and rejected methods

@@ -7,6 +7,8 @@ for current implementation.
 |---|---|---|
 | [`CURRENT_PLAN.md`](CURRENT_PLAN.md) | **Canonical now** | Short statement of the clean v2 rebuild, boundaries, and next steps. |
 | [`PHASE_0_REPORT.md`](PHASE_0_REPORT.md) | **Completed phase evidence** | What the v2 safety foundation built, tested, and deliberately excluded. |
+| [`PHASE_1_TOOLING_REPORT.md`](PHASE_1_TOOLING_REPORT.md) | **Current checkpoint** | What the local oracle tools do and why Phase 1 still needs real evidence. |
+| [`PHASE_1_CAPTURE_GUIDE.md`](PHASE_1_CAPTURE_GUIDE.md) | **Owner action guide** | Plain-language recording, annotation, privacy, and report instructions. |
 | [`REBUILD_PLAN.md`](REBUILD_PLAN.md) | **Approved build in progress** | Complete redesign, model choices, data route, phases, owner needs, and risks. |
 | [`REBUILD_TESTING.md`](REBUILD_TESTING.md) | **Current release contract** | Oracle, data, model, replay, browser, privacy, and physical promotion gates. |
 | [`RESEARCH_NOTES.md`](RESEARCH_NOTES.md) | **Current evidence** | Primary/official research and the design consequences drawn from it. |

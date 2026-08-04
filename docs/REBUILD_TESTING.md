@@ -1,6 +1,6 @@
 # PD Measure v2 test and release contract
 
-**Status:** active test contract; Phase 0 architecture commands are implemented
+**Status:** active test contract; Phase 1 oracle command is implemented
 
 **Applies to:** the clean v2 rebuild in `REBUILD_PLAN.md`
 
@@ -17,7 +17,8 @@ npm run test:v2            # implemented: focused v2 foundation tests
 npm run v2:verify          # implemented: v2 tests, typecheck, and build
 npm run v2:doctor          # check Node, Python 3.12, GPU, models, and local tools
 npm run v2:data:check      # validate labels, consent, provenance, duplicates, splits
-npm run v2:oracle          # calculate the best possible result from manual labels
+npm run v2:oracle          # implemented: evaluate local manual oracle labels
+npm run v2:oracle:fixture  # implemented: create synthetic practice input locally
 npm run v2:train:eyes      # train the selected eye experiment
 npm run v2:train:coin      # train the selected coin experiment
 npm run v2:evaluate        # offline model and PD-equivalent evaluation
@@ -26,8 +27,8 @@ npm run v2:replay          # end-to-end recorded-video state-machine tests
 npm run v2:browser         # browser correctness, performance, privacy, and UI tests
 ```
 
-Commands below `v2:verify` in that list remain planned and must not be described
-as runnable until their corresponding phase implements them.
+Commands not explicitly marked `implemented` remain planned and must not be
+described as runnable until their corresponding phase implements them.
 
 No command uploads media, spends money, publishes a model, or changes the frozen
 test set without a separate explicit operator action.

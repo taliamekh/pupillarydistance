@@ -31,6 +31,8 @@ validation.
 | The W3C browser depth-stream extension is a discontinued draft. | Do not design the web product as if Chrome/Safari can access TrueDepth or generic depth frames. |
 | ARKit exposes left and right eye transforms relative to the face anchor. | A native iOS proof of concept is technically meaningful, but its PD accuracy still needs physical validation. |
 | ARCore Augmented Faces documents a metric centre pose and 468-point mesh, but only forehead/nose region poses rather than explicit eyeball transforms. | Treat Android metric PD as research, not parity with ARKit or a promised calibration-free path. |
+| The Royal Canadian Mint lists the toonie as 28 mm, loonie as 26.5 mm, and Canadian quarter as 23.88 mm. The U.S. Mint lists the U.S. quarter as 24.26 mm and nickel as 21.21 mm. | Phase 1 accepts only these five source-verified references and records the source beside every dimension. The toonie is recommended for its larger pixel diameter. |
+| CVAT documents manual ellipse annotation and Datumaro polygon/point import and export. | The project stores its own exact ellipse parameters and converts them to documented 48-point polygons plus visible-rim points for CVAT/Datumaro interchange. It does not guess an undocumented ellipse serialization. |
 
 ## Primary and official sources
 
@@ -66,6 +68,12 @@ validation.
 - [Apple ARKit left eye transform](https://developer.apple.com/documentation/arkit/arfaceanchor/lefteyetransform)
 - [Google ARCore Augmented Faces](https://developers.google.com/ar/develop/augmented-faces)
 - [Google ARCore AugmentedFace API](https://developers.google.com/ar/reference/java/com/google/ar/core/AugmentedFace)
+- [Royal Canadian Mint: 2-dollar coin](https://www.mint.ca/en/discover/canadian-circulation/2-dollars)
+- [Royal Canadian Mint: 1-dollar coin](https://www.mint.ca/en-us/discover/canadian-circulation/1-dollar)
+- [Royal Canadian Mint: 25-cent coin](https://www.mint.ca/en/discover/canadian-circulation/25-cents)
+- [U.S. Mint: quarter](https://www.usmint.gov/learn/coins-and-medals/circulating-coins/quarter)
+- [U.S. Mint: nickel](https://www.usmint.gov/learn/coins-and-medals/circulating-coins/nickel)
+- [CVAT Datumaro format](https://docs.cvat.ai/docs/dataset_management/formats/format-datumaro/)
 
 ## Approaches deliberately not selected as the v2 design
 

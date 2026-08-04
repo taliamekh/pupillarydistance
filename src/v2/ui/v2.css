@@ -199,6 +199,248 @@ select {
   line-height: 1.55;
 }
 
+.v2-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 22px;
+}
+
+.v2-button,
+.v2-back {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid rgba(112, 197, 191, 0.3);
+  border-radius: 12px;
+  background: rgba(24, 49, 53, 0.75);
+  color: #eaf2f2;
+  cursor: pointer;
+  font-weight: 750;
+  padding: 10px 16px;
+  text-decoration: none;
+}
+
+.v2-button:hover,
+.v2-button:focus-visible,
+.v2-back:hover,
+.v2-back:focus-visible {
+  border-color: #52d8cb;
+  outline: none;
+}
+
+.v2-button--primary {
+  border-color: #4bd3c6;
+  background: #42cfc1;
+  color: #071315;
+}
+
+.v2-button--small {
+  min-height: 36px;
+  padding: 7px 11px;
+  font-size: 13px;
+}
+
+.v2-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.v2-back {
+  min-height: 38px;
+  border: 0;
+  background: transparent;
+  color: #a8b9bb;
+  padding-left: 0;
+}
+
+.v2-oracle-shell .v2-panel h1 {
+  font-size: clamp(31px, 6vw, 49px);
+}
+
+.v2-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+  margin-top: 24px;
+}
+
+.v2-field {
+  display: grid;
+  align-content: start;
+  gap: 7px;
+}
+
+.v2-field__label {
+  color: #dce7e7;
+  font-size: 14px;
+  font-weight: 750;
+}
+
+.v2-field__hint {
+  color: #829699;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.v2-input {
+  width: 100%;
+  min-height: 44px;
+  border: 1px solid rgba(168, 205, 207, 0.2);
+  border-radius: 10px;
+  outline: none;
+  background: #091419;
+  color: #eaf2f2;
+  padding: 10px 12px;
+}
+
+.v2-input:focus {
+  border-color: #52d8cb;
+  box-shadow: 0 0 0 3px rgba(82, 216, 203, 0.12);
+}
+
+.v2-textarea {
+  min-height: 92px;
+  resize: vertical;
+}
+
+.v2-consent {
+  display: flex;
+  gap: 12px;
+  margin-top: 24px;
+  padding: 16px;
+  border: 1px solid rgba(241, 178, 123, 0.25);
+  border-radius: 12px;
+  color: #dce7e7;
+  line-height: 1.5;
+}
+
+.v2-consent input {
+  width: 20px;
+  height: 20px;
+  flex: 0 0 auto;
+  margin-top: 2px;
+}
+
+.v2-video-stage {
+  position: relative;
+  overflow: hidden;
+  margin-top: 22px;
+  border: 1px solid rgba(168, 205, 207, 0.14);
+  border-radius: 16px;
+  background: #03090c;
+  aspect-ratio: 16 / 9;
+}
+
+.v2-capture-video,
+.v2-replay-video {
+  display: block;
+  width: 100%;
+  max-height: 72vh;
+  background: #03090c;
+}
+
+.v2-capture-video {
+  height: 100%;
+  object-fit: cover;
+  transform: scaleX(-1);
+}
+
+.v2-replay-video {
+  margin-top: 20px;
+  border-radius: 14px;
+}
+
+.v2-oracle-timer {
+  position: absolute;
+  z-index: 2;
+  top: 14px;
+  right: 14px;
+  border: 1px solid rgba(82, 216, 203, 0.5);
+  border-radius: 999px;
+  background: rgba(3, 12, 15, 0.9);
+  color: #eaf2f2;
+  font-variant-numeric: tabular-nums;
+  font-weight: 800;
+  padding: 9px 13px;
+}
+
+.v2-tool-status {
+  color: #9fb2b4;
+  line-height: 1.55;
+}
+
+.v2-tool-error {
+  margin-top: 14px;
+  border: 1px solid rgba(241, 124, 124, 0.35);
+  border-radius: 10px;
+  background: rgba(142, 44, 44, 0.16);
+  color: #ffc3c3;
+  padding: 13px;
+  line-height: 1.45;
+}
+
+.v2-download-list {
+  display: grid;
+  gap: 10px;
+  margin-top: 18px;
+}
+
+.v2-download-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  border: 1px solid rgba(168, 205, 207, 0.12);
+  border-radius: 12px;
+  padding: 12px;
+}
+
+.v2-tool-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 22px;
+}
+
+.v2-tool-tab {
+  border: 1px solid rgba(168, 205, 207, 0.18);
+  border-radius: 999px;
+  background: #091419;
+  color: #b9c8ca;
+  cursor: pointer;
+  padding: 9px 13px;
+}
+
+.v2-tool-tab.is-active {
+  border-color: #52d8cb;
+  background: rgba(82, 216, 203, 0.12);
+  color: #eaf2f2;
+}
+
+.v2-annotation-instruction {
+  min-height: 48px;
+  border-left: 3px solid #52d8cb;
+  padding-left: 14px;
+}
+
+.v2-canvas-wrap {
+  overflow: auto;
+  max-height: 75vh;
+  border: 1px solid rgba(168, 205, 207, 0.14);
+  border-radius: 14px;
+  background: #03090c;
+}
+
+.v2-annotation-canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  cursor: crosshair;
+  touch-action: none;
+}
+
 @media (max-width: 620px) {
   .v2-shell {
     width: min(calc(100% - 22px), 860px);
@@ -211,5 +453,14 @@ select {
 
   .v2-capabilities {
     grid-template-columns: 1fr;
+  }
+
+  .v2-form-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .v2-download-row {
+    align-items: stretch;
+    flex-direction: column;
   }
 }

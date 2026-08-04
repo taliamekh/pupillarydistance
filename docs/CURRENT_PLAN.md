@@ -1,10 +1,10 @@
 # Current plan
 
-**Status:** canonical project direction; Phase 0 complete
+**Status:** canonical project direction; Phase 1 tooling ready, evidence pending
 
 **Updated:** 2026-08-03
 
-**Decision state:** rebuild approved and started; Phase 1 oracle tooling is next
+**Decision state:** rebuild in Phase 1; real oracle capture is the next gate
 
 Read this page first. The detailed plan is
 [`REBUILD_PLAN.md`](REBUILD_PLAN.md), its release contract is
@@ -24,11 +24,12 @@ plan is superseded. PD Measure will be rebuilt as an isolated v2 path covering
 coin perception, iris perception, tracking, calibration workflow, user
 guidance, diagnostics, and validation.
 
-The Phase 0 v2 safety foundation now exists under `src/v2/`. The production
-entry point loads only its honest rebuild-status shell, and an automated import
-test prevents v2 from reaching the failed legacy detectors. No v2 camera
-capture, oracle result, trained model, calibration, or PD result exists yet.
-See [`PHASE_0_REPORT.md`](PHASE_0_REPORT.md) for the completed work and evidence.
+The Phase 0 v2 safety foundation now exists under `src/v2/`. Phase 1 now has
+private local capture, replay/annotation, validation, conversion, geometry,
+reporting, and a deterministic synthetic test. No real oracle result, trained
+model, calibration, or PD result exists yet. See
+[`PHASE_1_TOOLING_REPORT.md`](PHASE_1_TOOLING_REPORT.md) for the checkpoint and
+[`PHASE_1_CAPTURE_GUIDE.md`](PHASE_1_CAPTURE_GUIDE.md) for the required study.
 
 ## Approved design being built
 
@@ -110,8 +111,10 @@ does not receive a better accuracy class merely because it exists.
 ## Current build order
 
 1. **Complete:** quarantine legacy behavior and create the isolated v2 shell.
-2. **Next:** build capture/replay, annotation conversion, and oracle evaluation.
-3. Run the oracle feasibility report and stop/go review.
+2. **Tooling complete:** capture/replay, annotation conversion, and oracle
+   evaluation.
+3. **Next:** collect real evidence, run the oracle report, and hold the stop/go
+   review.
 4. Build the versioned local data system.
 5. Train and validate the eye model.
 6. Train and validate the coin model and new verifier.

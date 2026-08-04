@@ -2,6 +2,11 @@
 
 Everything else in this directory is ignored by Git.
 
+Phase 1 oracle videos, frame pictures, manifests, and annotations belong in a
+private session folder here (or another local private folder). They must not be
+committed. Generated oracle reports belong under `ml/runs/oracle/`, which is
+also ignored by Git.
+
 Planned local-only layout:
 
 ```text

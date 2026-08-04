@@ -53,11 +53,12 @@ detection and handwritten iris refinement. Real testing has not produced a
 trustworthy calibration. Treat it as legacy and do not describe it as working.
 
 **Phase 0 of v2 is complete.** `src/main.ts` now loads only the safety shell in
-`src/v2/`; the normal website cannot display a legacy PD result. V2 contracts,
-coordinate transforms, capability profiles, provider selection, workflow
-states, worker freshness guards, and dependency-isolation tests exist. Phase 1
-oracle capture/replay and annotation tools are next. No v2 measurement or model
-exists yet. Read `docs/PHASE_0_REPORT.md` for the evidence.
+`src/v2/`; the normal website cannot display a legacy PD result. **Phase 1
+tooling is ready but Phase 1 is not complete:** local capture, annotation,
+validation, conversion, and oracle evaluation exist under `src/v2/oracle/`.
+The synthetic workflow passes, but no real oracle report or v2 model exists.
+Do not begin model training until real evidence passes the Phase 1 gate. Read
+`docs/PHASE_1_CAPTURE_GUIDE.md` and `docs/PHASE_1_TOOLING_REPORT.md`.
 
 The **proposed v2 target** is an isolated rebuild:
 

@@ -1,12 +1,13 @@
 # PD Measure v2 rebuild plan
 
-**Status:** approved and in progress; Phase 0 complete
+**Status:** approved and in progress; Phase 1 tooling ready
 
 **Updated:** 2026-08-03
 
-**Implementation status:** isolated v2 safety shell and contracts exist; no v2
-camera capture, oracle result, trained model, calibration, or PD result exists
-yet
+**Implementation status:** isolated v2 shell plus private oracle capture,
+annotation, validation, conversion, and evaluation tools exist. Synthetic
+evidence passes; no real oracle decision, trained model, calibration, or PD
+result exists yet.
 
 This is the detailed source of truth for the rebuild. It replaces the earlier
 proposal to put a coin keypoint model in front of the existing calibration
@@ -486,7 +487,7 @@ and the existing history remains reproducible only in developer tests.
 
 Completion evidence is recorded in [`PHASE_0_REPORT.md`](PHASE_0_REPORT.md).
 
-### Phase 1 — oracle feasibility
+### Phase 1 — oracle feasibility (**tooling ready; evidence pending**)
 
 - Build local capture/replay and annotation conversion tools.
 - Hand-label the initial real clips.
@@ -497,6 +498,11 @@ Completion evidence is recorded in [`PHASE_0_REPORT.md`](PHASE_0_REPORT.md).
 
 **Exit:** written feasibility report. Continue only if the browser method can
 fit its error budget or after the protocol/claim is deliberately revised.
+
+Tooling evidence is recorded in
+[`PHASE_1_TOOLING_REPORT.md`](PHASE_1_TOOLING_REPORT.md). Follow
+[`PHASE_1_CAPTURE_GUIDE.md`](PHASE_1_CAPTURE_GUIDE.md) for the remaining real
+capture and manual-label gate.
 
 ### Phase 2 — data system
 
